@@ -41591,6 +41591,24 @@ function TraceRow({ item, copy: copy2, selected, onSelect }) {
     (0, import_react67.createElement)("time", null, when3(item.at))
   );
 }
+function RawTraceRow({ item }) {
+  return (0, import_react67.createElement)(
+    "div",
+    {
+      className: "bt-trace-raw-record",
+      "data-trace-id": item.id,
+      "data-type": item.type
+    },
+    (0, import_react67.createElement)(
+      "span",
+      { className: "bt-trace-raw-head" },
+      (0, import_react67.createElement)("b", null, item.type || "event"),
+      (0, import_react67.createElement)("small", null, [item.sessionId, item.seq === null || item.seq === void 0 ? "" : `#${item.seq}`].filter(Boolean).join(" · "))
+    ),
+    (0, import_react67.createElement)("code", null, item.payload || ""),
+    (0, import_react67.createElement)("time", null, when3(item.at))
+  );
+}
 function TraceExplorer({ trace, copy: copy2, view: forcedView, onSelectEvidence = () => {
 } }) {
   const [localView, setLocalView] = (0, import_react67.useState)("timeline");
@@ -41603,9 +41621,11 @@ function TraceExplorer({ trace, copy: copy2, view: forcedView, onSelectEvidence 
     setSelectedRecordId(item.id);
     if (item.relatedEvidenceId) onSelectEvidence(item.relatedEvidenceId);
   };
-  const records = Array.isArray(trace?.timeline) ? trace.timeline : [];
+  const timeline = Array.isArray(trace?.timeline) ? trace.timeline : [];
+  const records = Array.isArray(trace?.records) ? trace.records : [];
   const relationships = Array.isArray(trace?.relationships) ? trace.relationships : [];
-  const recordRows = records.map((item) => (0, import_react67.createElement)(TraceRow, { key: item.id, item, copy: copy2, selected: selectedRecordId === item.id, onSelect: selectRecord }));
+  const timelineRows = timeline.map((item) => (0, import_react67.createElement)(TraceRow, { key: item.id, item, copy: copy2, selected: selectedRecordId === item.id, onSelect: selectRecord }));
+  const rawRows = records.map((item) => (0, import_react67.createElement)(RawTraceRow, { key: item.id, item }));
   const tab = (id, label) => (0, import_react67.createElement)("button", {
     type: "button",
     className: "bt-trace-tab",
@@ -41624,7 +41644,7 @@ function TraceExplorer({ trace, copy: copy2, view: forcedView, onSelectEvidence 
       { key: `${item.kind}:${index}`, className: "bt-trace-relation", "data-kind": item.kind },
       (0, import_react67.createElement)("b", null, item.kind),
       (0, import_react67.createElement)("span", null, `${item.from} → ${item.to}`)
-    ))) : (0, import_react67.createElement)("p", { className: "bt-activity-detail-empty" }, copy2.noTrace) : records.length > 0 ? (0, import_react67.createElement)("div", { className: "bt-trace-list", role: view === "timeline" ? "list" : void 0 }, recordRows) : (0, import_react67.createElement)("p", { className: "bt-activity-detail-empty" }, copy2.noTrace),
+    ))) : (0, import_react67.createElement)("p", { className: "bt-activity-detail-empty" }, copy2.noTrace) : view === "records" ? records.length > 0 ? (0, import_react67.createElement)("div", { className: "bt-trace-list bt-trace-raw-list" }, rawRows) : (0, import_react67.createElement)("p", { className: "bt-activity-detail-empty" }, copy2.noTrace) : timeline.length > 0 ? (0, import_react67.createElement)("div", { className: "bt-trace-list", role: "list" }, timelineRows) : (0, import_react67.createElement)("p", { className: "bt-activity-detail-empty" }, copy2.noTrace),
     trace?.truncated ? (0, import_react67.createElement)("p", { className: "bt-trace-note" }, copy2.traceTruncated) : null
   );
 }
@@ -42107,7 +42127,7 @@ var TEAM_ACTIVITY_CSS = `
 .bt-task-evidence-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}.bt-task-evidence{display:flex;width:100%;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px;border:.5px solid var(--bt-line-2);border-radius:8px;background:var(--bt-card);color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer}.bt-task-evidence:hover,.bt-task-evidence[data-selected]{background:var(--bt-hover)}.bt-task-evidence:focus-visible,.bt-trace-tab:focus-visible,.bt-trace-record:focus-visible,.bt-detail-control:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}.bt-task-evidence>span{display:flex;min-width:0;flex-direction:column;gap:2px}.bt-task-evidence b{font-size:12px;line-height:16px;overflow-wrap:anywhere}.bt-task-evidence span span,.bt-task-evidence small{font-size:11px;line-height:16px;color:var(--bt-ink-3);overflow-wrap:anywhere}.bt-task-evidence em,.bt-trace-trust{flex:none;font-style:normal;font-size:11px;line-height:16px;color:var(--bt-ink-2);border:1px solid var(--bt-line);border-radius:999px;padding:0 6px}.bt-task-evidence[data-trust=verified] em,.bt-trace-trust[data-trust=verified]{color:var(--bt-green);border-color:color-mix(in srgb,var(--bt-green) 42%,var(--bt-line))}.bt-task-evidence[data-trust=executed] em,.bt-trace-trust[data-trust=executed]{color:var(--bt-accent);border-color:color-mix(in srgb,var(--bt-accent) 42%,var(--bt-line))}.bt-task-evidence[data-trust=reported] em,.bt-trace-trust[data-trust=reported]{color:var(--bt-star)}
 .bt-task-artifacts{display:flex;flex-direction:column;gap:6px;margin-top:8px}.bt-task-artifact{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:8px;border:.5px solid var(--bt-line-2);border-radius:8px;background:var(--bt-card)}.bt-task-artifact b{font-size:12px;line-height:16px}.bt-task-artifact span{grid-column:1/-1}.bt-task-artifact small{grid-column:1/-1;font-size:11px;line-height:16px;color:var(--bt-ink-3);overflow-wrap:anywhere}
 .bt-trace-explorer{margin-top:16px;padding-top:12px;border-top:.5px solid var(--bt-line)}.bt-trace-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.bt-trace-head small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bt-trace-tabs{display:flex;gap:4px;margin-top:8px;padding:2px;border-radius:8px;background:var(--bt-tag-bg)}.bt-trace-tab{flex:1;border:0;border-radius:6px;padding:5px 7px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;cursor:pointer}.bt-trace-tab[aria-pressed=true]{background:var(--bt-card);color:var(--bt-ink);box-shadow:var(--bt-card-shadow)}
-.bt-trace-list,.bt-trace-relations{display:flex;flex-direction:column;gap:4px;margin-top:8px}.bt-trace-record{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;gap:4px 8px;width:100%;padding:7px 8px;border:0;border-radius:6px;background:var(--bt-card);color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer}.bt-trace-record:hover,.bt-trace-record[data-selected]{background:var(--bt-hover)}.bt-trace-record-main{display:flex;min-width:0;flex-direction:column;gap:2px}.bt-trace-record-main b{font-size:12px;line-height:16px}.bt-trace-record-main span{color:var(--bt-ink-2);font-size:11px;line-height:16px;overflow-wrap:anywhere}.bt-trace-record-main small,.bt-trace-record time{font-size:11px;line-height:16px;color:var(--bt-ink-3)}.bt-trace-record time{white-space:nowrap}.bt-trace-relation{display:flex;gap:8px;padding:6px 8px;border-radius:6px;background:var(--bt-card);font-size:11px;line-height:16px}.bt-trace-relation b{flex:none;color:var(--bt-ink-3)}.bt-trace-relation span{min-width:0;overflow-wrap:anywhere}.bt-trace-note{margin:8px 0 0;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
+.bt-trace-list,.bt-trace-relations{display:flex;flex-direction:column;gap:4px;margin-top:8px}.bt-trace-record{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;gap:4px 8px;width:100%;padding:7px 8px;border:0;border-radius:6px;background:var(--bt-card);color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer}.bt-trace-record:hover,.bt-trace-record[data-selected]{background:var(--bt-hover)}.bt-trace-record-main{display:flex;min-width:0;flex-direction:column;gap:2px}.bt-trace-record-main b{font-size:12px;line-height:16px}.bt-trace-record-main span{color:var(--bt-ink-2);font-size:11px;line-height:16px;overflow-wrap:anywhere}.bt-trace-record-main small,.bt-trace-record time,.bt-trace-raw-record time{font-size:11px;line-height:16px;color:var(--bt-ink-3)}.bt-trace-record time,.bt-trace-raw-record time{white-space:nowrap}.bt-trace-raw-record{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 8px;padding:7px 8px;border-radius:6px;background:var(--bt-card);font-size:11px;line-height:16px}.bt-trace-raw-head{display:flex;min-width:0;gap:6px}.bt-trace-raw-head b{font-size:12px;line-height:16px}.bt-trace-raw-head small{color:var(--bt-ink-3)}.bt-trace-raw-record code{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--bt-ink-2)}.bt-trace-relation{display:flex;gap:8px;padding:6px 8px;border-radius:6px;background:var(--bt-card);font-size:11px;line-height:16px}.bt-trace-relation b{flex:none;color:var(--bt-ink-3)}.bt-trace-relation span{min-width:0;overflow-wrap:anywhere}.bt-trace-note{margin:8px 0 0;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
 .bt-detail-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px;padding-top:12px;border-top:.5px solid var(--bt-line)}.bt-detail-control:disabled{opacity:.45;cursor:not-allowed}
 .bt-improvement-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.bt-improvement-head h4{margin:0}.bt-improvement-propose:disabled{opacity:.45;cursor:not-allowed}.bt-improvement-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}.bt-improvement-section .bt-learning-card{margin:0}
 .bt-activity-status{display:inline-block;font-size:11px;line-height:16px;color:var(--bt-ink-2);background:var(--bt-tag-bg);border-radius:999px;padding:0 6px}

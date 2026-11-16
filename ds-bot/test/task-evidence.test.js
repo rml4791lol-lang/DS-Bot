@@ -151,6 +151,21 @@ test('repeating the same measurable evidence later does not look like progress',
   assert.notEqual(progressFingerprint(turn('ev-4', 13, 'sha256:changed')), progressFingerprint(turn('ev-5', 14)))
 })
 
+test('a cumulative fact repeated in one evidence list does not look like progress', () => {
+  const fact = {
+    id: 'ev-1',
+    state: 'executed',
+    source: 'tool-result',
+    command: { text: 'npm test', exitCode: 0, outputDigest: 'sha256:same' },
+    at: 10,
+  }
+  const first = progressAfterTurn(undefined, [fact], { now: 10, limit: 2 })
+  const cumulative = progressAfterTurn(first, [fact, { ...fact, id: 'ev-2', at: 11 }], { now: 11, limit: 2 })
+
+  assert.equal(progressFingerprint([fact, fact]), progressFingerprint([fact]))
+  assert.deepEqual([cumulative.state, cumulative.unchangedTurns], ['moving', 1])
+})
+
 test('the turn-end baseline lets repeated productive evidence stay moving', () => {
   let progress = {
     state: 'moving',

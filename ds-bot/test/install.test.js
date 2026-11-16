@@ -513,7 +513,9 @@ test('task detail reads bounded linked Session records and stays read-only on a 
   const result = await call('task-detail', { taskId: 'goal:g1:s1:t1' })
   assert.equal(result.ok, true)
   assert.deepEqual(result.value.trace.sessionIds, ['room-s1'])
-  assert.equal(result.value.trace.records.find(item => item.type === 'tool/result').trust, 'executed')
+  assert.equal(result.value.trace.timeline.find(item => item.type === 'tool/result').trust, 'executed')
+  assert.deepEqual(result.value.trace.records.map(item => item.type), ['turn/start', 'user/message', 'tool/result'])
+  assert.notDeepEqual(result.value.trace.records, result.value.trace.timeline)
   assert.deepEqual(pages.map(page => [page.address.sessionId, page.maxMessages]), [['room-s1', 60], ['group-session', 60]])
   assert.doesNotMatch(JSON.stringify(result.value), /goal-title-value|room-name-value|task-body-value|note-value|next-value|evidence-value|trace-value|trace-result-value|improvement-value|nested-value/)
 

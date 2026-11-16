@@ -127,7 +127,7 @@ const detailData = {
     status: 'ready', sourceTaskId: 'goal:g1:s1:t1', sourceId: 'goal:g1:s1:t1', sessionIds: ['room-s1'], truncated: false,
     relationships: [{ from: 'goal:g1:s1:t1', to: 'room-s1', kind: 'task-session', label: 'session' }],
     timeline: [{ id: 't1', type: 'tool/result', title: 'shell result', detail: 'npm test passed', trust: 'executed', at: 11, sessionId: 'room-s1', seq: 5, relatedEvidenceId: 'e-executed' }],
-    records: [{ id: 't1', type: 'tool/result', title: 'shell result', detail: 'npm test passed', trust: 'executed', at: 11, sessionId: 'room-s1', seq: 5, relatedEvidenceId: 'e-executed' }],
+    records: [{ id: 'raw-1', type: 'turn/start', at: 10, turn: 1, sessionId: 'room-s1', seq: 1, payload: '{"turn":1}' }],
   },
   controls: [
     { id: 'pause-goal', roomId: 'r1', goalId: 'g1', enabled: true },
@@ -247,7 +247,10 @@ test('TraceExplorer renders timeline, relationship, and record views and drills 
   assert.match(text(relationships), /task-session/)
   assert.match(text(relationships), /goal:g1:s1:t1 → room-s1/)
   const records = mod.TraceExplorer({ trace: { ...detailData.trace, truncated: true }, copy, view: 'records' })
-  assert.match(text(records), /room-s1 · #5/)
+  assert.match(text(records), /turn\/start/)
+  assert.match(text(records), /"turn":1/)
+  assert.equal(all(records, 'bt-trace-record').length, 0)
+  assert.equal(all(records, 'bt-trace-raw-record').length, 1)
   assert.match(text(records), /Trace truncated/)
   let selectedEvidence = null
   const interactive = mod.TraceExplorer({ trace: detailData.trace, copy, view: 'timeline', onSelectEvidence: id => { selectedEvidence = id } })

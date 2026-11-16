@@ -264,7 +264,7 @@ export function invalidateAcceptance(verification, { artifacts = {}, diffs = {} 
 }
 
 export function progressFingerprint(evidence = []) {
-  const facts = []
+  const facts = new Map()
   for (const item of evidence) {
     if (item?.state !== 'executed' && item?.state !== 'verified') continue
     const fact = {
@@ -283,9 +283,9 @@ export function progressFingerprint(evidence = []) {
         digest: item.diff.digest,
       },
     }
-    facts.push([canonicalDigest(fact), fact])
+    facts.set(canonicalDigest(fact), fact)
   }
-  return canonicalDigest(facts.sort(([a], [b]) => a.localeCompare(b)).map(([, fact]) => fact))
+  return canonicalDigest([...facts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, fact]) => fact))
 }
 
 export function progressAfterTurn(progress, evidence = [], { now = Date.now(), limit = 2 } = {}) {

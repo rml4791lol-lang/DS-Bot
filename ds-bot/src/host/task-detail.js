@@ -52,6 +52,7 @@ function eventTaskMatch(event, task, raw) {
 
 function traceFor({ records, task, raw }) {
   const traceRecords = []
+  const rawRecords = []
   const traceEvidence = []
   const artifacts = []
   const sessionIds = []
@@ -79,6 +80,15 @@ function traceFor({ records, task, raw }) {
       const data = event.data ?? {}
       const seq = Number.isInteger(event.seq) ? event.seq : null
       const id = `trace:${sessionId}:${seq ?? traceRecords.length + 1}`
+      rawRecords.push({
+        id: `record:${sessionId}:${seq ?? rawRecords.length + 1}`,
+        type: text(event.type),
+        at: timeOf(event.time),
+        turn: currentTurn,
+        sessionId,
+        seq,
+        payload: redactText(JSON.stringify(data)),
+      })
       let type = event.type
       let trust = 'reported'
       let title = ''
@@ -154,7 +164,7 @@ function traceFor({ records, task, raw }) {
         ...sessionIds.map(sessionId => ({ from: sessionId, to: task.id, kind: 'session-task', label: 'task' })),
       ],
       timeline: traceRecords,
-      records: traceRecords,
+      records: rawRecords,
       truncated,
     },
     evidence: traceEvidence,
@@ -237,7 +247,11 @@ function verificationFor(raw, evidence) {
   if (!declared || typeof declared !== 'object') {
     return {
       evidence: evidence.map(item => item.trust === 'verified' ? { ...item, trust: 'reported' } : item),
-      verification: { status: 'pending', reason: 'No fresh acceptance verification is attached to this task.' },
+      verification: {
+        status: 'pending',
+        reason: 'No fresh acceptance verification is attached to this task.',
+        ...(evidence.length > 0 ? { pendingEvidenceIds: evidence.map(item => text(item.id)).filter(Boolean).slice(0, 20) } : {}),
+      },
     }
   }
   const ids = new Set(Array.isArray(declared.evidenceIds) ? declared.evidenceIds.map(text) : [])
@@ -246,22 +260,31 @@ function verificationFor(raw, evidence) {
   const checks = Array.isArray(declared.checks) ? declared.checks : []
   const checksPass = checks.every(check => check?.status === 'verified' && (check.evidenceId === undefined || bound.has(text(check.evidenceId))))
   const declaredStatus = declared.status ?? declared.state
+  const pendingCheckIds = [...new Set([
+    ...(Array.isArray(declared.missing) ? declared.missing : []),
+    ...checks.filter(check => check?.status !== 'verified').map(check => check?.id),
+  ].map(text).filter(Boolean))].slice(0, 20)
+  const pendingEvidenceIds = evidence.filter(item => !bound.has(item.id)).map(item => text(item.id)).filter(Boolean).slice(0, 20)
+  const pending = {
+    ...(pendingCheckIds.length > 0 ? { pendingCheckIds } : {}),
+    ...(pendingEvidenceIds.length > 0 ? { pendingEvidenceIds } : {}),
+  }
   if (declaredStatus === 'stale') {
     return {
       evidence: evidence.map(item => item.trust === 'verified' ? { ...item, trust: 'reported' } : item),
-      verification: { status: 'stale', reason: redactText(declared.reason) || 'The verified artifact changed after acceptance.' },
+      verification: { status: 'stale', reason: redactText(declared.reason) || 'The verified artifact changed after acceptance.', ...pending },
     }
   }
   if (declaredStatus === 'needs-review') {
     return {
       evidence: normalized,
-      verification: { status: 'needs-review', reason: redactText(declared.reason) || 'The task needs review before acceptance.' },
+      verification: { status: 'needs-review', reason: redactText(declared.reason) || 'The task needs review before acceptance.', ...pending },
     }
   }
   if (declaredStatus === 'verified' && bound.size > 0 && checksPass) {
     return { evidence: normalized, verification: { status: 'verified', reason: redactText(declared.reason) || 'All declared acceptance checks are bound to fresh evidence.' } }
   }
-  return { evidence: normalized, verification: { status: 'pending', reason: redactText(declared.reason) || 'Acceptance verification is not bound to fresh evidence.' } }
+  return { evidence: normalized, verification: { status: 'pending', reason: redactText(declared.reason) || 'Acceptance verification is not bound to fresh evidence.', ...pending } }
 }
 
 function evidenceFor(raw, taskId) {

@@ -218,9 +218,13 @@ test('a restart reconciles pending evidence into the same task attempt', async (
           checks: [{ id: 'tests', kind: 'command', label: 'tests', command: 'npm test', expect: { exitCode: 0 } }],
           attempt: { id: 't1:a1', n: 1, status: 'working', startedAt: now, updatedAt: now },
           checkpoint: { at: now, attemptId: 't1:a1', kind: 'progress', summary: 'Started.' },
+          nextAction: 'Run the missing acceptance check after restart.',
           progress: { state: 'moving', fingerprint: '', unchangedTurns: 0 },
-          verification: { state: 'pending', checkEvidence: {}, missing: ['tests'] },
-          evidence: [],
+          verification: {
+            state: 'pending', checkEvidence: {}, evidenceIds: [], missing: ['tests'],
+            checks: [{ id: 'tests', status: 'pending' }],
+          },
+          evidence: [{ id: 'ev-pending', kind: 'reported', text: 'Tests not run yet', sourceId: 'session:b:1', at: now }],
         }],
       }],
     },
@@ -242,10 +246,16 @@ test('a restart reconciles pending evidence into the same task attempt', async (
   await delay(3300)
   const task = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).rooms.r1.goal.stages[0].tasks[0]
   assert.equal(task.attempt.id, 't1:a1')
-  assert.equal(task.evidence[0].attemptId, 't1:a1')
-  assert.equal(task.evidence[0].command.text, 'npm test')
-  assert.equal(task.evidence[0].command.exitCode, 0)
+  const command = task.evidence.find(item => item.command !== undefined)
+  assert.equal(command.attemptId, 't1:a1')
+  assert.equal(command.command.text, 'npm test')
+  assert.equal(command.command.exitCode, 0)
   assert.equal(host.agentOf('gb').calls.length, 1)
+  const resumed = JSON.stringify(host.agentOf('gb').calls[0].content)
+  assert.ok(resumed.includes(task.checkpoint.summary), resumed)
+  assert.match(resumed, /Run the missing acceptance check after restart\./)
+  assert.match(resumed, /tests/)
+  assert.match(resumed, /ev-pending/)
   await host.stop()
 })
 

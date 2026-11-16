@@ -1151,6 +1151,58 @@ test('concurrent proposal decisions share approval and reject an opposite answer
   assert.equal(runtime.learningState().settled[proposal.id].version, 1)
 })
 
+test('concurrent distinct proposals on one Bot and scope get consecutive versions', async t => {
+  const folder = projectFolder(t)
+  const seed = verifiedTaskSeed()
+  seed.bots.b2.workDir = folder
+  const runtime = await startRuntime({
+    seed,
+    replies: [improvementAgentsReply, improvementAgentsReply],
+    config: { learningTimes: { tickMs: 100_000 } },
+  })
+  t.after(() => runtime.stop())
+
+  const first = (await runtime.call('task-improvement-propose', { taskId: 'goal:g1:s1:t1' })).value
+  const second = (await runtime.call('task-improvement-propose', { taskId: 'goal:g1:s1:t1' })).value
+  assert.notEqual(first.id, second.id)
+  assert.equal(first.improvement.changeKey, second.improvement.changeKey)
+
+  const answers = await Promise.all([
+    runtime.call('learning-answer', { id: first.id, approve: true }),
+    runtime.call('learning-answer', { id: second.id, approve: true }),
+  ])
+  assert.ok(answers.every(answer => answer.ok), JSON.stringify(answers))
+  assert.deepEqual(answers.map(answer => answer.value.proposal.version).sort((a, b) => a - b), [1, 2])
+  assert.deepEqual(
+    [runtime.learningState().settled[first.id].version, runtime.learningState().settled[second.id].version].sort((a, b) => a - b),
+    [1, 2],
+  )
+})
+
+test('an AGENTS approval retries after a crash between the file write and settlement', async t => {
+  const folder = projectFolder(t)
+  const seed = verifiedTaskSeed()
+  seed.bots.b2.workDir = folder
+  const runtime = await startRuntime({
+    seed,
+    replies: [improvementAgentsReply],
+    config: { learningTimes: { tickMs: 100_000 } },
+  })
+  t.after(() => runtime.stop())
+
+  const proposal = (await runtime.call('task-improvement-propose', { taskId: 'goal:g1:s1:t1' })).value
+  writeFileSync(join(folder, 'AGENTS.md'), proposal.content)
+
+  const retry = await runtime.call('learning-answer', { id: proposal.id, approve: true })
+  assert.equal(retry.ok, true, JSON.stringify(retry))
+  assert.equal(retry.value.applied, true)
+  assert.equal(retry.value.duplicate, false)
+  assert.equal(retry.value.proposal.version, 1)
+  assert.equal(retry.value.proposal.audit.proposalId, proposal.id)
+  assert.equal(retry.value.proposal.audit.afterHash, proposal.improvement.afterHash)
+  assert.equal(readFileSync(join(folder, 'AGENTS.md'), 'utf8'), proposal.content)
+})
+
 test('rejecting a task improvement is idempotent history and never changes the Bot', async t => {
   const runtime = await startRuntime({ seed: verifiedTaskSeed(), replies: [improvementReply], config: { learningTimes: { tickMs: 100_000 } } })
   t.after(() => runtime.stop())

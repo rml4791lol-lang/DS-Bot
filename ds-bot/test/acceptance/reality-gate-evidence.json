@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "scenario": "chief-forge-prism-mcp-repair",
-  "generatedAt": "2026-11-16T18:13:11.846Z",
+  "generatedAt": "2026-11-16T18:40:01.353Z",
   "outcome": "component-verified",
   "mocking": "scripted-model-acceptance-only",
   "agentLoop": {
@@ -43,11 +43,11 @@
   },
   "forge": {
     "role": "Engineer",
-    "taskId": "goal:goal-591ef3cc:s1:t1",
+    "taskId": "goal:goal-aae638d9:s1:t1",
     "attemptId": "t1:a1",
     "worktree": {
       "isolated": true,
-      "baselineCommit": "0eb69d4e998a906a2cb7b1f6119cb1d0b3402054",
+      "baselineCommit": "bbeeabce515cbe38543c1c8198b2b06b4b72ba8a",
       "changedPaths": [
         "ds-bot/src/host/local-agents/mcp.js"
       ]
@@ -99,7 +99,7 @@
   "restart": {
     "boundary": "after-forge-durable-result-before-prism-pickup",
     "hostStarts": 2,
-    "sameTaskId": "goal:goal-591ef3cc:s2:t2",
+    "sameTaskId": "goal:goal-aae638d9:s2:t2",
     "sameAttemptId": "t2:a1",
     "queuedBeforeRestart": true,
     "prismPickupsBeforeRestart": 0,
@@ -107,9 +107,9 @@
     "recoveryKind": "resent"
   },
   "prism": {
-    "taskId": "goal:goal-591ef3cc:s2:t2",
+    "taskId": "goal:goal-aae638d9:s2:t2",
     "attemptId": "t2:a1",
-    "handoffTaskId": "handoff:ca8f324c-e440-4300-ac6e-beebaa12977b",
+    "handoffTaskId": "handoff:9b811322-161e-4473-9ed6-7015724a4498",
     "checks": {
       "diff": {
         "verified": true,
@@ -120,7 +120,7 @@
         "verified": true,
         "command": "node --test test/acceptance/fixtures/mcp-inventory.test.mjs",
         "exitCode": 0,
-        "result": "✔ the MCP inventory contains only MCP tools and is stable across input order (0.696583ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 130.064541"
+        "result": "✔ the MCP inventory contains only MCP tools and is stable across input order (0.672208ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 132.188416"
       },
       "inventory": {
         "verified": true,
@@ -150,7 +150,7 @@
         "name": "Prism",
         "role": "Reviewer"
       },
-      "taskId": "goal:goal-591ef3cc:s2:t2",
+      "taskId": "goal:goal-aae638d9:s2:t2",
       "attemptId": "t2:a1",
       "checks": {
         "diff": {
@@ -162,7 +162,7 @@
           "verified": true,
           "command": "node --test test/acceptance/fixtures/mcp-inventory.test.mjs",
           "exitCode": 0,
-          "result": "✔ the MCP inventory contains only MCP tools and is stable across input order (0.696583ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 130.064541"
+          "result": "✔ the MCP inventory contains only MCP tools and is stable across input order (0.672208ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 132.188416"
         },
         "inventory": {
           "verified": true,
@@ -197,14 +197,14 @@
       "id": "t2:a1",
       "number": 1,
       "status": "working",
-      "startedAt": 1794852787783,
-      "updatedAt": 1794852791043,
+      "startedAt": 1794854397295,
+      "updatedAt": 1794854400565,
       "sessionId": "prism",
-      "exchangeId": "ca8f324c-e440-4300-ac6e-beebaa12977b",
+      "exchangeId": "9b811322-161e-4473-9ed6-7015724a4498",
       "turn": 1
     },
     "handoff": {
-      "id": "ca8f324c-e440-4300-ac6e-beebaa12977b",
+      "id": "9b811322-161e-4473-9ed6-7015724a4498",
       "parentId": null,
       "name": "Review the MCP repair",
       "status": "active",
@@ -221,15 +221,15 @@
     },
     "checkpoint": {
       "text": "Task attempt started.",
-      "at": 1794852787783,
+      "at": 1794854397295,
       "kind": "progress"
     },
     "recovery": {
       "state": "recovered",
       "records": [
         {
-          "id": "t2:a1:resent:ca8f324c-e440-4300-ac6e-beebaa12977b",
-          "at": 1794852791043,
+          "id": "t2:a1:resent:9b811322-161e-4473-9ed6-7015724a4498",
+          "at": 1794854400565,
           "attemptId": "t2:a1",
           "kind": "resent",
           "summary": "The queued handoff was delivered again after the host restarted.",
@@ -254,7 +254,7 @@
       "id": "ev:tool-result:prism:prism-1-node-test-test-acceptance-fixtures-mcp-i",
       "trust": "verified",
       "title": "",
-      "text": "✔ the MCP inventory contains only MCP tools and is stable across input order (0.696583ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 130.064541",
+      "text": "✔ the MCP inventory contains only MCP tools and is stable across input order (0.672208ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 132.188416",
       "sourceId": "tool-result"
     },
     {

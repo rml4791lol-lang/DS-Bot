@@ -902,44 +902,57 @@ export function install(rt) {
     }
   }
 
+  const improvementsApplying = new Map()
   async function taskImprovementAudit(proposal) {
     const bot = rt.botOf(proposal.botId)
     if (bot === undefined) throw new Error('The affected Bot is gone')
-    await checkImprovement(proposal)
-    const store = data()
-    const versions = store.versions[bot.id] ??= {}
-    const version = (Number.isInteger(versions[proposal.improvement.changeKey]) ? versions[proposal.improvement.changeKey] : 0) + 1
-    let beforeHash = proposal.improvement.beforeHash
-    let afterHash = proposal.improvement.afterHash
+    const lockKey = `${bot.id}\u0000${proposal.improvement.changeKey}`
+    const previous = improvementsApplying.get(lockKey) ?? Promise.resolve()
+    let release
+    const lock = new Promise(resolve => { release = resolve })
+    const queued = previous.catch(() => {}).then(() => lock)
+    improvementsApplying.set(lockKey, queued)
+    await previous.catch(() => {})
     try {
-      if (proposal.kind === 'agents') {
-        await applyAgents(proposal)
-      } else {
-        const current = skillsOf()[proposal.name]
-        beforeHash = proposal.action === 'update' && current ? hashOf(`${current.description}\n${current.content}`) : hashOf('')
-        await applySkill(proposal)
-        const after = skillsOf()[proposal.name]
-        if (after) afterHash = hashOf(`${after.description}\n${after.content}`)
+      await checkImprovement(proposal)
+      const store = data()
+      const versions = store.versions[bot.id] ??= {}
+      const version = (Number.isInteger(versions[proposal.improvement.changeKey]) ? versions[proposal.improvement.changeKey] : 0) + 1
+      let beforeHash = proposal.improvement.beforeHash
+      let afterHash = proposal.improvement.afterHash
+      try {
+        if (proposal.kind === 'agents') {
+          await applyAgents(proposal)
+        } else {
+          const current = skillsOf()[proposal.name]
+          beforeHash = proposal.action === 'update' && current ? hashOf(`${current.description}\n${current.content}`) : hashOf('')
+          await applySkill(proposal)
+          const after = skillsOf()[proposal.name]
+          if (after) afterHash = hashOf(`${after.description}\n${after.content}`)
+        }
+      } catch (error) {
+        if (/changed since this was proposed|exists now|is gone/i.test(error?.message ?? '')) await requiresReview(proposal, error.message)
+        throw error
       }
-    } catch (error) {
-      if (/changed since this was proposed|exists now|is gone/i.test(error?.message ?? '')) await requiresReview(proposal, error.message)
-      throw error
-    }
-    versions[proposal.improvement.changeKey] = version
-    return {
-      id: randomUUID(),
-      action: 'apply',
-      at: Date.now(),
-      proposalId: proposal.id,
-      version,
-      botId: bot.id,
-      scope: proposal.improvement.changeKey,
-      taskId: proposal.improvement.taskId,
-      evidenceIds: [...proposal.improvement.evidenceIds],
-      sourceIds: [...proposal.improvement.sourceIds],
-      beforeHash,
-      afterHash,
-      rollbackPath: proposal.improvement.rollbackPath,
+      versions[proposal.improvement.changeKey] = version
+      return {
+        id: randomUUID(),
+        action: 'apply',
+        at: Date.now(),
+        proposalId: proposal.id,
+        version,
+        botId: bot.id,
+        scope: proposal.improvement.changeKey,
+        taskId: proposal.improvement.taskId,
+        evidenceIds: [...proposal.improvement.evidenceIds],
+        sourceIds: [...proposal.improvement.sourceIds],
+        beforeHash,
+        afterHash,
+        rollbackPath: proposal.improvement.rollbackPath,
+      }
+    } finally {
+      release()
+      if (improvementsApplying.get(lockKey) === queued) improvementsApplying.delete(lockKey)
     }
   }
 
@@ -1021,16 +1034,18 @@ export function install(rt) {
         }
       }
       const checkCurrent = current => {
+        if (current !== undefined && hashOf(current) === hashOf(proposal.content)) return 'applied'
         const existsNow = current !== undefined
         if (existsNow !== proposal.exists || hashOf(current ?? '') !== proposal.base) {
           throw new Error('AGENTS.md changed since this was proposed')
         }
+        return 'base'
       }
-      checkCurrent(await readCurrent())
+      if (checkCurrent(await readCurrent()) === 'applied') return
       const temp = `${path}.${process.pid}.${randomUUID()}.tmp`
       try {
         await writeFile(temp, proposal.content, 'utf8')
-        checkCurrent(await readCurrent())
+        if (checkCurrent(await readCurrent()) === 'applied') return
         await replaceFile(temp, path)
       } finally {
         await unlink(temp).catch(() => {})

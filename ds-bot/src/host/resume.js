@@ -21,9 +21,13 @@ import { textOf } from './text.js'
 // Long enough for DSH to finish opening its workspaces after a start.
 export const RESUME_DELAY_MS = 3000
 
-export const resumeText = record => [
+export const resumeText = (record, detail) => [
   'DeepSeek Harness restarted while you were working on this, so your last turn stopped before it finished.',
   record.approval ? `You were waiting for the user's approval to run ${record.approval.tool || 'a tool'}${record.approval.reason ? ` (${record.approval.reason})` : ''}; that request is gone, so ask again if you still need it.` : '',
+  detail?.checkpoint?.text ? `The saved checkpoint says: ${detail.checkpoint.text}` : '',
+  detail?.nextAction?.text ? `The recorded next action is: ${detail.nextAction.text}` : '',
+  detail?.verification?.pendingCheckIds?.length ? `Pending check ids: ${detail.verification.pendingCheckIds.join(', ')}.` : '',
+  detail?.verification?.pendingEvidenceIds?.length ? `Pending evidence ids: ${detail.verification.pendingEvidenceIds.join(', ')}.` : '',
   'Check what is already done (files, commands, messages) before you repeat anything, then finish the task and give your reply.',
 ].filter(Boolean).join(' ')
 
@@ -319,7 +323,14 @@ export function install(rt) {
   async function resumeTurn(sessionId, record) {
     const bot = rt.botOf(record.botId)
     if (bot === undefined) return
-    const text = resumeText(record)
+    const taskId = record.trigger?.taskId
+    const detail = taskId !== undefined && typeof rt.taskDetailFor === 'function'
+      ? await rt.taskDetailFor(taskId).catch(error => {
+        rt.warn('ds-bot: reading the task checkpoint for %s failed: %s', taskId, error?.message ?? error)
+        return undefined
+      })
+      : undefined
+    const text = resumeText(record, detail)
     const identity = {
       ...(record.trigger?.taskId ? { taskId: record.trigger.taskId } : {}),
       ...(record.trigger?.attemptId ? { attemptId: record.trigger.attemptId } : {}),
