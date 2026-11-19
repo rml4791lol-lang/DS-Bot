@@ -11,10 +11,15 @@ function versionCode(text) {
   return ((major * 1000 + minor) * 1000 + patch) * 100 + (match[4] === undefined ? 99 : pre)
 }
 
-module.exports = ({ config }) => ({
-  ...config,
-  version,
-  android: { ...config.android, versionCode: versionCode(version) },
-  ios: { ...config.ios, buildNumber: version },
-})
+module.exports = ({ config }) => {
+  // A local build can carry its own Android versionCode without moving the product
+  // version in ds-bot/package.json, which the desktop app also ships.
+  const override = Number(process.env.DSBOT_MOBILE_VERSION_CODE)
+  return {
+    ...config,
+    version,
+    android: { ...config.android, versionCode: Number.isInteger(override) && override > 0 ? override : versionCode(version) },
+    ios: { ...config.ios, buildNumber: version },
+  }
+}
 module.exports.versionCode = versionCode

@@ -3,6 +3,8 @@ import { useRef, useState } from 'react'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { lexer, type Token, type Tokens } from 'marked'
 import { MONO, radius, type Palette } from '../../ui/tokens.ts'
+import { isDshUiLang, parseDshUi } from './dsh-ui.ts'
+import { DshUiCard } from './dsh-ui-card.tsx'
 
 // Markdown in Bot text: the marked lexer walks the block tokens; each block maps
 // to RN views. Tables and fenced code scroll horizontally.
@@ -73,6 +75,14 @@ function Block({ token, p, ink, textColor, fs, lh, first = false, last = false }
       )
     case 'code': {
       const code = (token as Tokens.Code)
+      // A dsh-ui fence is data the Bot meant to show as a card, not code to read.
+      // A fence whose JSON does not parse stays a code block, so nothing is lost.
+      if (isDshUiLang(code.lang)) {
+        const doc = parseDshUi(code.text)
+        if (doc !== undefined) {
+          return <DshUiCard doc={doc} p={p} textColor={textColor} renderMarkdown={content => <Markdown text={content} p={p} textColor={textColor} bg={ink.bg} />} />
+        }
+      }
       return (
         <View style={{ backgroundColor: ink.fill, borderRadius: radius.input, marginTop: top(6), marginBottom: bottom(6), borderWidth: 1, borderColor: ink.line, overflow: 'hidden' }}>
           <HScroll fade={ink.bg}>
