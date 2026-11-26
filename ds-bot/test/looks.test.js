@@ -12,9 +12,10 @@ const ASSETS = join(import.meta.dirname, '..', 'assets', 'marks')
 // are effectively the same image, so the blink would show no change.
 const BLINK_DIFF_MIN = 2
 // Frames known to be defective in the current source drop: their open frame reads as
-// closed-eyed and needs re-rendering. Listed here so the check can still flag any
-// *new* regression; do not add slots without a re-issued source frame.
-const KNOWN_BLINK_DEFECTS = ['headphone', 'gardener']
+// closed-eyed and needs re-rendering. Empty now that headphone's open frame is
+// re-rendered and gardener's was verified open; do not add slots without a re-issued
+// source frame.
+const KNOWN_BLINK_DEFECTS = []
 
 const resolveSharp = () => {
   const candidates = [
