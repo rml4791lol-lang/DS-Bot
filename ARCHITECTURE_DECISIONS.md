@@ -355,3 +355,15 @@ Status values: **Accepted**, **Superseded**, **Proposed**. Every accepted decisi
   - The three counts read the roster, DSH's schedule list and the folders saved on Bot records; they are counts, not allowances.
   - A later upgrade flow adds a write path and a real price source without changing the page's shape.
 - **Reopen condition:** The owner decides a tier, a price, a billing period, a limit, or the upgrade flow.
+
+## ADR-044 — A team reset backs up the whole data folder first and uses the product's delete paths
+
+- **Status:** Accepted — a default the build commander chose on 2026-12-05 under the owner's authorization; the owner may adjust it
+- **Context:** The owner's cleanup rule: Anbot may clear the team only after copying the whole data folder somewhere outside the repository and checking the file count and size, and it must delete through the new version's own cleanup/migration logic, never by editing data files. No other user's old data may disappear silently, and the action may run only after the user confirms it in the finished product.
+- **Decision:** The Host action `team-reset` is on the user channel only; a host that only reads the team refuses it with `bot/read-only`. Every reset first copies the whole Bot data folder to a sibling `<name>-backup-<timestamp>` and compares the copy's file count and total bytes with the source; any mismatch stops the reset before a single deletion and returns the reason. There is no path that resets without this backup. Cleanup then calls the roster and store's own delete functions: `deleteBot` (its reset-only `allowMain` option lets the last Main Bot go), `deleteRoom` (its goals go with the room), `resetWorks` for open and closed work tickets, and then the same `bootstrap()` path as a new team's first start, so one fresh Anbot remains. DSH has no documented session delete API; the reset uses the product's documented `archiveSession(..., { stopActivity: true })` exactly as normal Bot and group deletion does. The result is saved as `state.teamReset` (time, backup path, file count, bytes, deleted counts), and the Team page's card shows it. The action never runs at startup, never automatically, and never without the user's Confirm.
+- **Consequences:**
+  - Old data cannot be destroyed silently; a failed backup or a mismatch leaves every file in place.
+  - A reset temporarily needs disk space for a second full copy of the data folder.
+  - Sessions are archived, not deleted, until DSH documents a deletion interface.
+  - The UI has one button and one confirmation card; no reset option exists elsewhere.
+- **Reopen condition:** The owner accepts a deletion without a full-copy check, or DSH documents a session deletion API the reset should use.

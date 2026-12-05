@@ -435,6 +435,21 @@
 | `state` | `'scheduled' \| 'overdue' \| 'paused' \| 'finished'` | `schedulesView` 推 | 已有（`schedules.js`） |
 | `by` | `string` | 原型 `docs/design/desktop-prototype/src/data.js` 的 `SCHEDULES[].by` 是原型自己的字段 | 还没接 |
 
+## Team reset（重新开始）
+
+| 名称 | 类型 | 来源（文件和标识符） | 状态 |
+|---|---|---|---|
+| `at` | `number` | `state.teamReset.at`（`ds-bot/src/host/team-reset.js`） | 这次做（fresh-team） |
+| `backup` | `string` | `state.teamReset.backup`；数据目录同级的 `<原名>-backup-<timestamp>` | 这次做（fresh-team） |
+| `files` | `number` | `state.teamReset.files`；备份核对后的文件数 | 这次做（fresh-team） |
+| `bytes` | `number` | `state.teamReset.bytes`；备份核对后的总字节数 | 这次做（fresh-team） |
+| `deleted.bots` | `number` | `state.teamReset.deleted.bots`；动手前数下的 Bot 数 | 这次做（fresh-team） |
+| `deleted.groups` | `number` | `state.teamReset.deleted.groups`；群聊数 | 这次做（fresh-team） |
+| `deleted.goals` | `number` | `state.teamReset.deleted.goals`；`room.goal` 与 `room.pastGoals` 的条数 | 这次做（fresh-team） |
+| `deleted.works` | `number` | `state.teamReset.deleted.works`；`state.works` 的条数 | 这次做（fresh-team） |
+
+`view()` 另发 `dataPath`（`string`，`rt.home`，Bot 数据目录），设置「团队」页用它写出备份会落在哪里；`teamReset` 是上表整条或 `null`。`team-reset` 不带入参，成功返回同一份记录；只有用户在确认卡上按 Confirm 才调用，只读宿主回 `bot/read-only`。ADR-044。
+
 ## 页面写入
 
 界面写这些：Bot 的 `managers`、`dexNo`、`remark`、`archived`（这次做）；Goal 的进度由 Bot 的 `group_goal` 工具写，界面只发暂停、继续、终止、清除；工作流运行由 `workflow-run-cancel`、`workflow-run-dismiss`、`workflow-run-save`、`workflow-run-again`、`workflow-definition-remove` 写（`ds-bot/src/host/channel.js`）；定时任务由 `schedules` 系列写（`schedules.js`）。界面不写证据、不写品级、不写形态（设计说明 §1、§3、§4）。

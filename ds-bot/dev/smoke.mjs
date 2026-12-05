@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { modelsFor } from '../src/client/agent-routes.js'
+import { countTree } from '../src/host/team-reset.js'
 import { SURVEY } from './workflow-scripts.mjs'
 
 const [name, port, ...rest] = process.argv.slice(2)
@@ -788,6 +789,23 @@ await step('a group chat is not offered the workflow tool', () => send(capabilit
   return expect(saidLine(calls, /The tool workflow is not in my tool list\./), 'no member said the tool is missing')
     ?? expect(!called, 'a member called workflow in a group')
     ?? expect((await api('state')).work.approvals.every(entry => entry.tool !== 'workflow'), 'a group round left a workflow approval')
+})
+
+await step('team reset backs up first, clears the team and leaves one fresh Anbot', async () => {
+  const result = await api('team-reset')
+  const copy = await countTree(result.backup)
+  return { result, copy }
+}, ({ result, copy }) => {
+  const team = state()
+  const bots = Object.values(team.bots)
+  return expect(existsSync(result.backup), `no backup at ${result.backup}`)
+    ?? expect(copy.files === result.files && copy.bytes === result.bytes, `backup holds ${copy.files} files / ${copy.bytes} bytes, result says ${result.files} / ${result.bytes}`)
+    ?? expect(result.deleted.bots >= 1 && result.deleted.groups >= 1, `reset deleted ${JSON.stringify(result.deleted)}`)
+    ?? expect(bots.length === 1 && bots[0].name === 'Chief', `the roster holds ${bots.map(bot => bot.name).join(', ')}`)
+    ?? expect(team.mainBotIds.length === 1 && team.mainBotIds[0] === bots[0].id, `Main Bots ${JSON.stringify(team.mainBotIds)}, roster ${bots[0]?.id}`)
+    ?? expect(Object.keys(team.rooms).length === 0, 'a group chat is still there')
+    ?? expect(Object.keys(team.works ?? {}).length === 0, 'a work ticket is still there')
+    ?? expect(team.teamReset?.backup === result.backup, 'the reset is not recorded in the team')
 })
 
 if (outFile) writeFileSync(outFile, `${JSON.stringify(transcript, null, 2)}\n`)

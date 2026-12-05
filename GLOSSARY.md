@@ -46,3 +46,5 @@
 | offer | 进化邀请 | 宿主算出的 2–3 个分支，用户选一个或者不进化 | 设计说明 §4、§6 的 `Offer`、`Branch`；还没接 |
 | route star map | 路线星图 | 负责人页上的路径图：平面或 3D；一条路径一行，阶段是星 | 设计说明 §10.3；#95；原型 `docs/design/desktop-prototype/src/lead-view.js`；这次做（#95） |
 | lead page | 负责人页 | 点开负责人后的主区整页：星图、步骤表、这一步的卡片 | 设计说明 §10.3；#95；这次做（#95） |
+| backup | 备份 | 重新开始前对整个数据目录的副本，放在数据目录的同级；先核对文件数和字节数 | `backupHome`、`state.teamReset.backup`（`ds-bot/src/host/team-reset.js`）；ADR-044 |
+| team reset | 重新开始 | 用户亲手确认的复位：先整目录备份并核对，再走产品自己的删除路径清空 Bot、群聊、目标、工单和它们的会话，留下一个全新的 Anbot | `team-reset`（`ds-bot/src/host/team-reset.js`、`ds-bot/src/host/channel.js`）；`state.teamReset`；设置「团队」页底部；ADR-044 |
