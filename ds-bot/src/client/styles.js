@@ -712,6 +712,13 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 .bt-settings-close:hover{background:var(--bt-active);color:var(--bt-ink)}
 .bt-settings-form{display:flex;flex-direction:column;gap:20px}
 .bt-set-section{display:flex;flex-direction:column;gap:8px}
+.bt-set-reset{display:flex;flex-direction:column;gap:12px;min-width:0}
+.bt-set-reset>.bt-reset-open{align-self:flex-start}
+.bt-set-reset-card{display:flex;flex-direction:column;gap:8px;min-width:0}
+.bt-reset-line{align-items:flex-start}
+.bt-reset-path{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.bt-reset-actions{justify-content:flex-end}
+.bt-reset-error{margin:0;padding:8px 16px}
 .bt-set-section>h3,.bt-la-sec-head>h3{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-ink);margin:0;padding:0 4px}
 .bt-set-collapse{cursor:pointer}
 .bt-set-collapse-title{font-weight:500}

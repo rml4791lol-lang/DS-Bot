@@ -3024,6 +3024,16 @@ export const JA = {
   "Now": "今",
   "Could not read this session. Try again.": "このセッションを読み取れませんでした。もう一度お試しください。",
   "Try again": "再試行",
+  // Team reset (team-reset.js)
+  "Restart (backup first)": "やり直す（先にバックアップ）",
+  "Back up to": "バックアップ先",
+  "Deletes every Bot, group chat, goal and work ticket, and their sessions. Leaves one fresh Anbot.": "すべての Bot、グループチャット、目標、ワークチケットとそのセッションを削除します。新しい Anbot が 1 つ残ります。",
+  "The data folder is not known yet.": "データフォルダーはまだわかりません。",
+  "Restart": "やり直す",
+  "Restarting…": "やり直しています…",
+  "Backed up to": "バックアップ先",
+  "{files} files · {size}": "{files} ファイル · {size}",
+  "Deleted {bots} Bots, {groups} group chats, {goals} goals, {works} work tickets.": "{bots} 個の Bot、{groups} 個のグループチャット、{goals} 個の目標、{works} 個のワークチケットを削除しました。",
 }
 
 export const HOST_ERRORS_JA = [

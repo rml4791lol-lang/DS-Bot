@@ -3166,6 +3166,16 @@ const HOST_ZH = {
   'Work recorded': '工作已记录',
   'Reason': '原因',
   'Source': '来源',
+  // Team reset (team-reset.js)
+  'Restart (backup first)': '重新开始（先备份）',
+  'Back up to': '备份到',
+  'Deletes every Bot, group chat, goal and work ticket, and their sessions. Leaves one fresh Anbot.': '会删除所有 Bot、群聊、目标和工单，以及它们的会话，之后留下一个全新的 Anbot。',
+  'The data folder is not known yet.': '还不知道数据目录在哪里。',
+  'Restart': '重新开始',
+  'Restarting…': '正在重新开始…',
+  'Backed up to': '已备份到',
+  '{files} files · {size}': '{files} 个文件 · {size}',
+  'Deleted {bots} Bots, {groups} group chats, {goals} goals, {works} work tickets.': '已删除 {bots} 个 Bot、{groups} 个群聊、{goals} 个目标和 {works} 个工单。',
 }
 Object.assign(ZH, HOST_ZH)
 

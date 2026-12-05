@@ -1,4 +1,5 @@
 import { countCards, heldCardKey } from './sources.js'
+import { noteResetResult } from './team-reset.js'
 import { noteClientError } from './diagnostics.js'
 import { chatOfSession } from './draft-keep.js'
 
@@ -279,6 +280,17 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     folderList: path => call('folder-list', { path: path ?? '' }),
     setTeamWorkspace: path => after(call('team-workspace', { path })),
     deleteBot: id => after(call('delete-bot', { id })),
+    // The Team page's restart: the host backs up first and reports where the copy went.
+    // The shell closes the Settings panel with the Session it was showing; the Team page
+    // reopens on the result card, once, so the backup path and counts stay visible.
+    resetTeam: async () => {
+      const result = await after(call('team-reset'))
+      if (ui.getSnapshot().settings === null) {
+        noteResetResult(result)
+        ui.set(state => ({ ...state, settings: { page: 'bots', id: null }, teamOverview: false, teamBoardOpen: false, menu: null, palette: null, newChat: null }))
+      }
+      return result
+    },
     releasePrivate: id => after(call('private-release', { id })),
     duplicateBot: id => after(call('duplicate-bot', { id })),
     setPrefs: prefs => after(call('set-prefs', prefs)),

@@ -30,6 +30,7 @@ import { ProvidersPage } from './providers-page.js'
 import { LocalAgentsPage } from './local-agents-page.js'
 import { BotModelsPage } from './bot-models-page.js'
 import { SettingsTour, canAutoStartTour, hasSectionTour, markTourSeen } from './settings-tour.js'
+import { TeamReset } from './team-reset.js'
 import { FolderMenu } from './folder-menu.js'
 import { ModelMenu } from './model-menu.js'
 import { isLocalRoute } from './agent-routes.js'
@@ -840,7 +841,9 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving =
         errorLine,
         parts.map(([key, partLabel]) => h('section', { key, className: 'bt-set-part', 'data-part': key, 'aria-labelledby': `bt-part-${key}` },
           h('h3', { id: `bt-part-${key}`, className: 'bt-set-part-title' }, t(partLabel), beta(key)),
-          h(PageBoundary, null, partPage(key)))))
+          h(PageBoundary, null, partPage(key)))),
+        // The Team page's foot: the one reset entry, after the three parts it belongs to.
+        activeGroup.id === 'team' ? h(TeamReset, { key: 'team-reset', roster, actions, Section: SetSection }) : null)
     }
     return h('div', { key: pageKey, className: 'bt-settings-scroll bt-settings-page', 'data-move': depthRef.current.move, 'data-page': shown },
       errorLine,

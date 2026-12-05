@@ -677,6 +677,9 @@ export function apply(ctx) {
   const homeToMainBot = () => {
     const snapshot = roster.getSnapshot()
     if (!snapshot.ready || !snapshot.mainBotId) return
+    // A roster change behind an open Settings (the Team reset's fresh Main Bot) must not
+    // pull the user out before the page shows its result; closing Settings lands there.
+    if (ui.getSnapshot().settings) return
     const main = mainView()
     if (main !== undefined && snapshot.byId[main] === undefined && snapshot.roomsById[main] === undefined) {
       actions.openSession(snapshot.mainBotId)
@@ -932,6 +935,11 @@ export function apply(ctx) {
     },
     clearUnread: id => writeUnread(id, false),
   }
+  // Closing Settings is when a roster change that happened behind it takes effect.
+  actions.closeSettings = (() => {
+    const close = actions.closeSettings
+    return () => { close(); homeToMainBot() }
+  })()
   // Without the Desktop bridge these stay undefined, and no browser control renders.
   if (browsers) {
     Object.assign(actions, {

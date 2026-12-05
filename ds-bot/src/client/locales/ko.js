@@ -3053,6 +3053,16 @@ export const KO = {
   "{count} visit": "{count}\ud68c",
   "Fast": "빠르게",
   "Could not read this session. Try again.": "이 세션을 읽을 수 없습니다. 다시 시도하세요.",
+  // Team reset (team-reset.js)
+  "Restart (backup first)": "다시 시작 (먼저 백업)",
+  "Back up to": "백업 위치",
+  "Deletes every Bot, group chat, goal and work ticket, and their sessions. Leaves one fresh Anbot.": "모든 Bot, 그룹 채팅, 목표, 작업 티켓과 해당 세션을 삭제합니다. 새 Anbot 하나가 남습니다.",
+  "The data folder is not known yet.": "데이터 폴더를 아직 알 수 없습니다.",
+  "Restart": "다시 시작",
+  "Restarting…": "다시 시작하는 중…",
+  "Backed up to": "백업 위치",
+  "{files} files · {size}": "{files}개 파일 · {size}",
+  "Deleted {bots} Bots, {groups} group chats, {goals} goals, {works} work tickets.": "Bot {bots}개, 그룹 채팅 {groups}개, 목표 {goals}개, 작업 티켓 {works}개를 삭제했습니다.",
 }
 
 export const HOST_ERRORS_KO = [

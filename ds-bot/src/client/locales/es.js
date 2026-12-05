@@ -3053,6 +3053,16 @@ export const ES = {
   "{count} visit": "{count} visita",
   "Fast": "Rápido",
   "Could not read this session. Try again.": "No se pudo leer esta sesión. Inténtalo de nuevo.",
+  // Team reset (team-reset.js)
+  "Restart (backup first)": "Reiniciar (copia de seguridad primero)",
+  "Back up to": "Copia de seguridad en",
+  "Deletes every Bot, group chat, goal and work ticket, and their sessions. Leaves one fresh Anbot.": "Elimina todos los Bots, chats de grupo, objetivos y tickets de trabajo, y sus sesiones. Deja un Anbot nuevo.",
+  "The data folder is not known yet.": "Aún no se conoce la carpeta de datos.",
+  "Restart": "Reiniciar",
+  "Restarting…": "Reiniciando…",
+  "Backed up to": "Copia de seguridad en",
+  "{files} files · {size}": "{files} archivos · {size}",
+  "Deleted {bots} Bots, {groups} group chats, {goals} goals, {works} work tickets.": "Se eliminaron {bots} Bots, {groups} chats de grupo, {goals} objetivos y {works} tickets de trabajo.",
 }
 
 export const HOST_ERRORS_ES = [
