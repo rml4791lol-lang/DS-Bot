@@ -355,3 +355,21 @@ Status values: **Accepted**, **Superseded**, **Proposed**. Every accepted decisi
   - The three counts read the roster, DSH's schedule list and the folders saved on Bot records; they are counts, not allowances.
   - A later upgrade flow adds a write path and a real price source without changing the page's shape.
 - **Reopen condition:** The owner decides a tier, a price, a billing period, a limit, or the upgrade flow.
+
+## ADR-038 — The tiers are enforced by `tierOf`; a professional Bot never asks the user; folder trust follows folder approval
+
+- **Status:** Accepted — a default the build commander chose on 2026-12-05 under the owner's authorization; the owner may adjust it
+- **Context:** ADR-018 fixed the three tiers and the no-user-interaction rule in the decided design, but the runtime still lets a user write to any Bot and offers every Bot the ask-the-user tools. The 2026-12-02 architecture map also says a project folder's `.anbot/` loads only after the folder is trusted. #81 is the first batch of that base; the owner's brief asks for the smallest host-only step, with no new interface.
+- **Decision:**
+  1. A Bot's layer is judged only by `tierOf` (`ds-bot/src/shared/left-column.js`), in the host and the client. No second tier rule, no per-preset shortcut.
+  2. A professional Bot's Sessions carry no ask-the-user tool: `ask_user_question`, `ask_user`, `show_view`, `request_secret`, `request_connector`, `prepare_ds_bot_issue`, `browser_handoff` and `computer_handoff` are not registered (team tools) or are masked (global tools), and the tool guard refuses them with a line that sends the question up to the Bot that assigned the work.
+  3. The user channel refuses a professional Bot's chat, its earlier parts, its group Session and a follow-up to its background task, with the user-visible line that a professional Bot does not talk with people and to tell its lead instead. In a group, a user's message calls Main Bots only; a professional member's name is not a call, and the Main Bots read it and hand the work on.
+  4. A work is a Ticket with a Mandate: `openWork` stores `acceptance`, `evidenceRequired`, `scope` and `budget` when the caller gives them and omits the field otherwise; the fields are named as in `docs/design/data-contract.md`.
+  5. A work's report is one of six states; `ready` requires evidence, and a finished work without evidence reports `waiting` with the reason. The field rides on the roster task view and on `bot-task-read`.
+  6. Folder trust follows folder approval: approving a working folder (create or working-folder path, including the team workspace) records its absolute path in `state.trustedFolders`. A `.anbot/` read checks that list first; an untrusted folder's definitions are not loaded and the workflow list says `untrusted`.
+- **Consequences:**
+  - The product has no per-Bot "may talk to the user" switch: the tier alone decides, so a Bot moved to a Main Bot gains the user path and a Bot moved down loses it.
+  - Group `everyone` mode keeps letting every Main Bot answer a user message; professional members never answer and are called only by a Main Bot.
+  - A work record carries its original mandate text; no cap or unit is invented when the caller gives none.
+  - The trust list is local team data; it is not in the repository, and it does not grant filesystem write permission by itself (the sandbox approval still runs).
+- **Reopen condition:** A real flow needs a professional Bot to ask the user directly and routing through its lead answers worse; or the owner decides that every group member, not only a Main Bot, may answer the user.

@@ -122,6 +122,29 @@
 
 `verification` 的字段：`state`、`status`、`manual`、`checkEvidence`、`evidenceIds`、`checks`、`missing`、`reason`、`verifiedAt`、`artifactDigests`、`diffDigests`（`verifyAcceptance`，`task-evidence.js`）。`checks[]` 的 `kind` 只有 `command`、`artifact`、`diff` 三种，`required` 默认真（`normalizeAcceptanceChecks`）。
 
+## Ticket（工单）
+
+一张工单是上层交给专业 Bot 的完整工作单元（ADR-018）。数据在 `state.works[id]`，由 `openWork`（`handoffs.js`）写入；`delegate_work` 的 `goal`、`acceptance`、`checks`、`evidence_required`、`scope`、`budget` 落在这里。字段名和词表一致：这一节叫 Ticket，契约里就叫 `ticket`。
+
+| 名称 | 类型 | 来源（文件和标识符） | 状态 |
+|---|---|---|---|
+| `id` | `string` | `state.works` 的键；`openWork` 的 `id` | 已有（`handoffs.js`） |
+| `ref` | `string?` | `nextWorkRef` 的 `#W…`；只有 Bot 对 Bot 的工单有 | 已有（`handoffs.js`） |
+| `state` | `'open' \| 'paused' \| 'need_input'` | `openWork` 的 `state`、`pauseWork`、`askBackWork` | 已有（`handoffs.js`） |
+| `goal` | `string?` | `openWork` 的 `goal`（调用方传的 `goal`） | 已有（`handoffs.js`） |
+| `acceptance` | `string?` | `openWork` 的 `acceptance`；`delegate_work` 的 `acceptance` | 已有（`handoffs.js`） |
+| `evidenceRequired` | `string?` | `openWork` 的 `evidenceRequired`；`delegate_work` 的 `evidence_required` | 这次做（#81） |
+| `scope` | `string?` | `openWork` 的 `scope`；`delegate_work` 的 `scope` | 这次做（#81） |
+| `budget` | `string?` | `openWork` 的 `budget`；`delegate_work` 的 `budget`（原样保存调用方给的单位） | 这次做（#81） |
+| `checks` | `object[]?` | `normalizeAcceptanceChecks` 的 `checks`；`delegate_work` 的 `checks` | 已有（`handoffs.js`） |
+| `verification` | `object` | `verifyAcceptance`（`task-evidence.js`） | 已有（`handoffs.js`） |
+| `goalTask` | `{ taskId, attemptId? }?` | `goalTaskBinding` 的 `goalTask` | 已有（`handoffs.js`） |
+| `report` | `{ state, reason?, evidence? }` | `reportOf`（`work-report.js`）；`state` 为 progress / waiting / ready / blocked / failed / dropped | 这次做（#81） |
+
+### Mandate（授权）
+
+Mandate 是这张工单带的权限范围，和 Ticket 同一条记录，不另存。字段用工单今天已有的：`from`（派活的 Bot）、`to`（接活的 Bot）、`parent`、`fromRoom`、`room`、`toSession`、`toTaskId`、`fromPart`。可用的工具和文件夹不另写字段：工单投到的那个 Session 自带它的工具与工作文件夹（`toSession` 是它，文件夹在 `bot.tasks[].workDir` 或 Bot 的 `workDir` 上）。
+
 ## Evidence（证据）
 
 ### 任务证据（已有）

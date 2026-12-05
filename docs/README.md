@@ -98,6 +98,7 @@
 | [源码分发检查](dev/source-distribution-checklist.md) | 源码分发包的检查清单 |
 | [左栏](dev/left-column.md) | 三层金字塔、固定入口、底栏与账号菜单、手机端页面的实现与验证 |
 | [套餐](dev/plans.md) | 套餐记录、只读 `plan` 接口、套餐页与账号菜单入口的实现与验证 |
+| [三层与工单](dev/tier-and-tickets.md) | 专业 Bot 不与人对话的运行时保证、Ticket + Mandate、六态汇报、`.anbot/` 信任门禁 |
 | [更新日志](../CHANGELOG.md) | 各已发布版本的用户可见变更历史 |
 
 ## 架构速览
