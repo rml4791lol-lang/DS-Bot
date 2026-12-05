@@ -49,13 +49,16 @@ async function login() {
 }
 
 const cookie = await login()
-async function api(endpoint, payload = {}) {
+async function apiResult(endpoint, payload = {}) {
   const response = await fetch(`${BASE}/api/bot`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify({ endpoint, payload }),
   })
-  const result = await response.json()
+  return response.json()
+}
+async function api(endpoint, payload = {}) {
+  const result = await apiResult(endpoint, payload)
   if (!result.ok) throw new Error(`${endpoint}: ${result.error?.message ?? JSON.stringify(result)}`)
   return result.value
 }
@@ -186,7 +189,18 @@ await step('user picks a model; Chief greets and asks in its reply', () => api('
     ?? expect(saidText(calls, /先让团队帮你做哪块/), 'expected Chief to ask in its reply')
 })
 
-await step('Chief creates Writer, who replies', () => send(chief().id, '创建一个叫Writer的bot'), async () => {
+// The user talks to Main Bots only (ADR-018), so the Bot the user chats with in this
+// smoke becomes a lead right after it is created. Its creation by Chief stays the test.
+await step('Chief creates Writer, who replies', async () => {
+  await send(chief().id, '创建一个叫Writer的bot')
+  let writer
+  for (const deadline = Date.now() + STEP_TIMEOUT_MS; Date.now() < deadline; await sleep(200)) {
+    writer = botNamed('Writer')
+    if (writer) break
+  }
+  if (!writer) return 'no Writer'
+  await api('set-main', { id: writer.id, main: true })
+}, async () => {
   const writer = botNamed('Writer')
   if (!writer) return 'no Writer'
   const entries = await api('exchange', { a: chief().id, b: writer.id })
@@ -261,11 +275,22 @@ await step('the big view survives a re-read of the part', () => api('chat', { bo
     ?? expect(found.view?.children?.length === 4 && found.view.children.every(node => node.type === 'text' && node.text === 'x'.repeat(1900)), 'the view came back without its complete blueprint')
 })
 
-await step('user creates Coder, who keeps the default model', () => api('create-bot', { name: 'Coder', role: 'Engineer', instructions: 'Write code.' }), (bot) => {
+await step('user creates Coder, who keeps the default model', async () => {
+  const bot = await api('create-bot', { name: 'Coder', role: 'Engineer', instructions: 'Write code.' })
+  await api('set-main', { id: bot.id, main: true })
+}, () => {
   const coder = botNamed('Coder')
-  return expect(coder && coder.id === bot.id && coder.role === 'Engineer', 'Coder not saved as asked')
+  return expect(coder && coder.role === 'Engineer', 'Coder not saved as asked')
     ?? expect(typeof coder.model === 'string' && coder.model.includes('/'), `Coder has no model of its own: ${coder.model}`)
     ?? expect(!Object.values(state().bots).some(entry => 'lab' in entry), 'a Bot still has a lab')
+})
+
+// A professional Bot never talks to the user: the user channel refuses its chat.
+await step('a professional Bot refuses the user\'s chat', async () => {
+  const intern = await api('create-bot', { name: 'Intern', role: 'Tester', instructions: 'Assist.' })
+  const refused = await apiResult('send', { sessionId: intern.id, text: '你好' })
+  await api('delete-bot', { id: intern.id })
+  return expect(refused.ok === false && /professional Bot does not talk with people/i.test(refused.error?.message ?? ''), `send to a professional Bot was ${JSON.stringify(refused).slice(0, 120)}`)
 })
 
 await step('Chief creates a group', () => send(chief().id, '建群 研发群: Writer, Coder'), () => {
@@ -316,13 +341,17 @@ await step('a Bot outside the group does not read it', async () => {
   // session has the memory tools; wait for the kickoff's model call to land.
   const mark = mockLog().length
   const outsider = await api('create-bot', { name: 'Outsider', role: 'Tester', instructions: 'Test.' })
+  await api('set-main', { id: outsider.id, main: true })
   for (const deadline = Date.now() + STEP_TIMEOUT_MS; Date.now() < deadline; await sleep(200)) {
     if (mockLog().slice(mark).some(entry => String(entry.first).includes('just created you'))) break
   }
   await settle()
   return send(outsider.id, '回忆 out')
 }, (_value, calls) => expect(saidText(calls, /记忆里有：\nNothing in your memory and the team memory mentions "out"/), 'Outsider found it'))
-await step('delete Outsider', () => api('delete-bot', { id: botNamed('Outsider').id }), () => expect(botNamed('Outsider') === undefined, 'Outsider still there'))
+await step('delete Outsider', async () => {
+  await api('set-main', { id: botNamed('Outsider').id, main: false })
+  return api('delete-bot', { id: botNamed('Outsider').id })
+}, () => expect(botNamed('Outsider') === undefined, 'Outsider still there'))
 
 for (const round of [1, 2, 3]) {
   await step(`Writer writes long reply ${round}`, () => send(botNamed('Writer').id, `长文 30 第${round}篇`), round < 3 ? undefined : () => {
@@ -354,13 +383,18 @@ const workMark = mockLog().length
 // The size has a window set by the prompt: the first round must carry the part past the
 // check line, while the turn condensing keeps whole, with the prompt, tools and workspace
 // instructions, stays under it. With CONTEXT_WINDOW=100000 and CHECK_RATIO=0.45 the check
-// line is 41,400 tokens. At 19k the first round ends 3,044 above it and the first condense
-// lands 3,790 below. The passing run's mock log then shows round 2 at 42,181 mock tokens
-// starting a second condense that also stays in place, and round 3 at 43,550 with no
-// further check before this step. #94's tool descriptions added 964 characters (~241
-// tokens) to every prompt, so a change in tool text must move this size.
-for (const round of [1, 2, 3]) {
-  await step(`Writer keeps working ${round}`, () => send(botNamed('Writer').id, `长文 19 阶段未完 第${round}节`))
+// line is 41,400 tokens. Writer is a Main Bot here (the user may only chat with Main
+// Bots), so its prompt carries the main-only tool list; at 18k the first round crossed
+// the line but the first condense left 42,517, 1,117 over it, and the part switched.
+// At 16k the first condense left 41,685 tokens, 285 over the line, and the part
+// switched. At 15k the first condense lands under (40,685) and the second round no
+// longer needs one; a third round's checkpoint pushes it over again, so this loop runs
+// two rounds at 15k. Writer is a Main Bot now (the user may only chat with Main Bots),
+// so its prompt carries the main-only tool list and the window shrank by about 1,000
+// tokens. #94's tool descriptions added 964 characters (~241 tokens) to every prompt;
+// any change in tool text must move this size.
+for (const round of [1, 2]) {
+  await step(`Writer keeps working ${round}`, () => send(botNamed('Writer').id, `长文 15 阶段未完 第${round}节`))
 }
 await step('Writer condensed in place, not switched', () => api('state'), () => {
   const calls = mockLog().slice(workMark)
@@ -426,12 +460,16 @@ rmSync(project, { recursive: true, force: true })
 
 await step('pin Coder', () => api('set-flags', { id: botNamed('Coder').id, pinned: true }), () => expect(botNamed('Coder').pinned === true, 'not pinned'))
 
-await step('make Coder a Main Bot and back', async () => {
-  await api('set-main', { id: botNamed('Coder').id, main: true })
-  const both = state().mainBotIds.length
+await step('take Coder\'s Main Bot role off and back, then keep it a Main Bot for the chat steps', async () => {
+  // Coder is a Main Bot from its creation so the user can chat with it; this toggles
+  // the role both ways while the smoke checks set-main.
+  const before = state().mainBotIds.length
   await api('set-main', { id: botNamed('Coder').id, main: false })
-  return both
-}, both => expect(both === 2 && state().mainBotIds.length === 1, `main counts ${both}, ${state().mainBotIds.length}`))
+  const off = state().mainBotIds.length
+  await api('set-main', { id: botNamed('Coder').id, main: true })
+  const on = state().mainBotIds.length
+  return { before, off, on }
+}, ({ before, off, on }) => expect(off === before - 1 && on === before && state().mainBotIds.length === before, `main counts ${before}, ${off}, ${on}, ${state().mainBotIds.length}`))
 
 await step('duplicate Coder', () => api('duplicate-bot', { id: botNamed('Coder').id }), copy => expect(copy && state().bots[copy.id] && copy.id !== botNamed('Coder').id, 'no copy'))
 
