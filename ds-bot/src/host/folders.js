@@ -7,6 +7,7 @@ import { mkdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { unquote } from './text.js'
+import { isTrustedFolder as isTrustedFolderIn, trustFolder as trustFolderIn } from './trusted-folders.js'
 
 const PICK_TIMEOUT_MS = 10 * 60_000
 
@@ -145,6 +146,7 @@ export function install(rt) {
     if (clash) throw new Error(`${text} is in or around the folder of ${clash.name}, a private Bot, so it cannot be the team workspace`)
     const workspace = await ctx.workspaceRegistry.resolveByPath(path) ?? await ctx.workspaceRegistry.create(path, 'DS Bot')
     state.workspaceId = workspace.id
+    trustFolderIn(state, path)
     await rt.save()
     return path
   }
@@ -180,8 +182,14 @@ export function install(rt) {
   async function approveFolder(exec, options) {
     const { path, who } = options
     const team = await realTeam()
+    if (path === undefined) return
+    if (team !== undefined && within(path, team)) {
+      // The team workspace is Anbot's own folder; the user named it in the create or
+      // working-folder form, and nothing outside it needs a user approval.
+      trustFolderIn(state, path)
+      return
+    }
     const policy = ctx.get?.('sandboxPolicy')
-    if (path === undefined || (team !== undefined && within(path, team))) return
     const agent = exec.agent
     const places = folderPlaces(options)
     const sessions = [...new Set(places.map(place => place.sessionId).filter(Boolean))]
@@ -223,7 +231,10 @@ export function install(rt) {
       displayReason: { en: `Let ${who.en} work in ${path}? Files there can then be changed.`, zh: `允许${who.zh}在 ${path} 中工作吗？之后可以修改这个文件夹里的文件。` },
       ...(exec.signal ? { signal: exec.signal } : {}),
     }, { kind: 'folder', path, sessions, who, arguments: exec.arguments, persistent: true })
-    if (outcome === 'allowed-once') return
+    if (outcome === 'allowed-once') {
+      trustFolderIn(state, path)
+      return
+    }
     // An approval policy that never asks answers 'rejected' as well.
     throw new Error(outcome === 'rejected' ? `Working in ${path} was not allowed, so nothing changed. The user can make this change in the settings.`
       : outcome === 'cancelled' ? 'The approval was cancelled, so nothing changed.'
@@ -276,5 +287,12 @@ export function install(rt) {
     }
   }
 
-  Object.assign(rt, { teamFolder, defaultTeamFolder, workDirOf, sessionFolder, isFolder, real, realBeyond, folderAt, cleanWorkDir, workFolder, guarded, inData, setTeamWorkspace, approveFolder, folderEndpoint })
+  // The user approving a folder as a working folder is what puts its `.anbot/` in play.
+  // Saving is up to the caller's path (approveFolder runs inside one) or this call.
+  const trustFolder = (folder) => {
+    const changed = trustFolderIn(state, folder)
+    if (changed) void rt.save().catch(() => {})
+    return changed
+  }
+  Object.assign(rt, { teamFolder, defaultTeamFolder, workDirOf, sessionFolder, isFolder, real, realBeyond, folderAt, cleanWorkDir, workFolder, guarded, inData, setTeamWorkspace, approveFolder, folderEndpoint, trustFolder, isTrustedFolder: folder => isTrustedFolderIn(state, folder) })
 }

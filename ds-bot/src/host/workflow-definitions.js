@@ -4,7 +4,7 @@
 // users and Bots can open and edit it directly as JavaScript.
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { resolve, sep } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { replaceFile } from './files.js'
 
 export const WORKFLOW_EXT = '.wf.js'
@@ -143,6 +143,14 @@ export function listDefinitions(dir) {
     } catch { /* skip unreadable file rather than failing the whole list */ }
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name))
+}
+
+// Definitions a project folder carries in `<folder>/.anbot/workflows/`. A folder the
+// user has not approved is not read at all: its files are configuration the team has
+// not agreed to load.
+export function listProjectDefinitions(folder, { trusted = false } = {}) {
+  if (trusted !== true || typeof folder !== 'string' || folder.trim() === '') return []
+  return listDefinitions(join(folder, '.anbot', 'workflows')).map(def => ({ ...def, source: 'project' }))
 }
 
 export async function saveDefinition(dir, input, { overwrite = false } = {}) {

@@ -25,6 +25,7 @@ import { observeContextBudget } from './bot-context-view.js'
 import { RESUME_DELAY_MS } from './resume.js'
 import { clip, createClock, escapeRegExp, estimateTokens, reminderPrompts, splitRef, textOf } from './text.js'
 import { pageThinkingMs } from './thinking.js'
+import { reportOf } from './work-report.js'
 import { viaOf } from '../shared/im-platforms.js'
 import { ownChatSessions, lostSession, pushThreadPart, successorOfMovedPart, threadCurrent, threadCurrentOfPart, threadOf, threadOfPart } from './threads.js'
 import { checkShownView, normalizeView, readViewReply, viewCardText, viewReply, viewReplyText } from 'deep-view/core'
@@ -3231,8 +3232,10 @@ export function install(rt) {
         }
       }
     }
+    const report = task.workId === undefined ? undefined : reportOf(rt.state?.works?.[task.workId])
     return {
       sessionId: parts.at(-1).sessionId,
+      ...(report === undefined ? {} : { report }),
       ...(await partPage(parts, index, cursor, steps, { taskView: true, ...(index === 0 && minSeq !== undefined && minSeq > 0 ? { minSeq } : {}) })),
     }
   }

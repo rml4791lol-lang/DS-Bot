@@ -14,7 +14,8 @@ import { fakeContext } from './fake-ctx.js'
 
 const TEAM = {
   version: 1,
-  mainBotIds: ['chief'],
+  // The user chats with Engineer directly in these tests (ADR-018: Main Bots only).
+  mainBotIds: ['chief', 'eng'],
   revision: 1,
   bots: {
     chief: { id: 'chief', name: 'Chief', role: 'Boss', sessionId: 'chief', createdAt: 1 },

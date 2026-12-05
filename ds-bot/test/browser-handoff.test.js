@@ -17,7 +17,8 @@ import { fakeContext } from './fake-ctx.js'
 
 const TEAM = {
   version: 1,
-  mainBotId: 'm1',
+  // The user answers Writer's browser handoff (ADR-018: Main Bots only).
+  mainBotIds: ['m1', 'b2'],
   revision: 1,
   bots: {
     m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief of Staff', lab: 'deepseek', instructions: '', createdAt: 1 },

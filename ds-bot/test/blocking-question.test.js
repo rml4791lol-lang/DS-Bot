@@ -164,16 +164,20 @@ test('a profile without the tool gets no mask, which restrict() would refuse', a
   t.after(stop)
   await agentFor('writer')
   assert.deepEqual(hidden, [])
-  // The guard still holds should a later profile serve it.
-  assert.match(guard(QUESTION, 'writer'), /Bots cannot use ask_user_question/)
+  // The guard still holds should a later profile serve it; Writer is a professional
+  // Bot, so its session gets the tier's own refusal rather than the ask_user hint.
+  assert.match(guard(QUESTION, 'writer'), /A professional Bot does not ask the user/)
 })
 
 test('the guard refuses the blocking question tool in Bot Sessions only', async (t) => {
   const { guard, stop } = await setup()
   t.after(stop)
-  for (const sessionId of ['chief', 'writer', 'room-writer']) assert.match(guard(QUESTION, sessionId), /Ask with ask_user in your own chat, or ask in your reply\./)
+  assert.match(guard(QUESTION, 'chief'), /Ask with ask_user in your own chat, or ask in your reply\./)
+  for (const sessionId of ['writer', 'room-writer']) assert.match(guard(QUESTION, sessionId), /A professional Bot does not ask the user/)
   for (const sessionId of ['plain', 'elsewhere', undefined]) assert.equal(guard(QUESTION, sessionId), undefined)
-  assert.equal(guard('ask_user', 'writer'), undefined)
+  // A professional Bot loses ask_user too; a Main Bot keeps it.
+  assert.match(guard('ask_user', 'writer'), /A professional Bot does not ask the user/)
+  assert.equal(guard('ask_user', 'chief'), undefined)
   assert.equal(guard('read', 'writer'), undefined)
 })
 
@@ -190,7 +194,7 @@ test('a new Bot that rules out question tools opens without one and cannot block
   assert.match(kickoff, /Where your instructions say otherwise, follow them\./)
   // The Agent was made before Receiver was on the team; the kickoff trims its list.
   assert.equal(hiddenIn(receiver.id).length, 1)
-  assert.match(guard(QUESTION, receiver.id), /Bots cannot use ask_user_question/)
+  assert.match(guard(QUESTION, receiver.id), /A professional Bot does not ask the user/)
 })
 
 // Fei2411/DS-Bot#133: /goal in a group chat started DSH's goal rounds, which the

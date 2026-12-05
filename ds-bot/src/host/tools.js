@@ -14,7 +14,7 @@ import { headOf, unquote } from './text.js'
 import { normalizeAcceptanceChecks } from './task-evidence.js'
 import { ownChatSessions, threadCurrentOfPart } from './threads.js'
 import { mentionSpans } from '../shared/mentions.js'
-import { BOT_CATEGORIES } from '../shared/left-column.js'
+import { BOT_CATEGORIES, tierOf } from '../shared/left-column.js'
 import { plainToolSchema } from './tool-schema.js'
 import { viewCardText } from './parts.js'
 import { checkShownView, showViewDescription, showViewParameters } from 'deep-view/core'
@@ -23,6 +23,18 @@ import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.j
 export const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 export const GROUP_REF = { type: 'string', required: true, description: 'Exact group chat name from list_bots' }
 const BLOCKING_QUESTION_TOOL = 'ask_user_question'
+// A professional Bot talks only to the Bot that assigned its work, never to the user
+// (ADR-018). These are the tools that show a card or a handoff and wait for the user:
+// they are left out of every Session of a professional Bot, and the guard refuses them
+// should a profile serve one anyway.
+const PROFESSIONAL_ASK_TOOLS = Object.freeze([
+  'ask_user', 'ask_user_question', 'show_view', 'request_secret', 'request_connector',
+  'prepare_ds_bot_issue', 'browser_handoff', 'computer_handoff',
+])
+// The ones that are global tools, not team tools: `restrict()` hides them in every
+// Session of a professional Bot (the team ones are simply not registered).
+const PROFESSIONAL_ASK_GLOBALS = Object.freeze(['ask_user_question', 'browser_handoff', 'computer_handoff'])
+const PROFESSIONAL_ASK_REFUSAL = 'A professional Bot does not ask the user. Ask the Bot that assigned this work, or put the question in your reply.'
 // DS Bot has its own group goals; DSH's session goal still does not survive conversation parts.
 const GOAL_TOOLS = ['create_goal', 'update_goal', 'get_goal']
 // DSH's delegation tools start child agents the user cannot watch or stop, and they
@@ -274,18 +286,25 @@ export function install(rt) {
   }
   const tooLong = text => `Not sent: the message has ${text.length} characters, more than ${MESSAGE_INLINE_MAX}, and this DeepSeek Harness cannot send it as a file. Write it to a file in your working folder and send its path instead.`
 
-  const acceptanceBlock = (checks, acceptance) => {
-    if ((!Array.isArray(checks) || checks.length === 0) && acceptance === '') return ''
-    const lines = ['', '', '[Acceptance]']
-    if (acceptance !== '') lines.push(acceptance)
-    if (Array.isArray(checks) && checks.length > 0) {
-      lines.push('Run every required check in this work and leave executed evidence. A reply without matching evidence is sent back as rework.')
-      for (const check of checks) {
-        if (check.kind === 'command') lines.push(`- ${check.id} command: ${check.command} (exit ${check.expect?.exitCode ?? 0})`)
-        else if (check.kind === 'artifact') lines.push(`- ${check.id} artifact: ${check.path}${check.expect?.digest ? ` (digest ${check.expect.digest})` : ''}`)
-        else if (check.kind === 'diff') lines.push(`- ${check.id} diff: ${check.path}${check.expect?.digest ? ` (digest ${check.expect.digest})` : ''}`)
+  const acceptanceBlock = (checks, acceptance, evidenceRequired = '', scope = '', budget = '') => {
+    const hasAcceptance = (Array.isArray(checks) && checks.length > 0) || acceptance !== ''
+    if (!hasAcceptance && evidenceRequired === '' && scope === '' && budget === '') return ''
+    const lines = []
+    if (hasAcceptance) {
+      lines.push('', '', '[Acceptance]')
+      if (acceptance !== '') lines.push(acceptance)
+      if (Array.isArray(checks) && checks.length > 0) {
+        lines.push('Run every required check in this work and leave executed evidence. A reply without matching evidence is sent back as rework.')
+        for (const check of checks) {
+          if (check.kind === 'command') lines.push(`- ${check.id} command: ${check.command} (exit ${check.expect?.exitCode ?? 0})`)
+          else if (check.kind === 'artifact') lines.push(`- ${check.id} artifact: ${check.path}${check.expect?.digest ? ` (digest ${check.expect.digest})` : ''}`)
+          else if (check.kind === 'diff') lines.push(`- ${check.id} diff: ${check.path}${check.expect?.digest ? ` (digest ${check.expect.digest})` : ''}`)
+        }
       }
     }
+    if (evidenceRequired !== '') lines.push('', '[Evidence required]', evidenceRequired)
+    if (scope !== '') lines.push('', '[Scope]', scope)
+    if (budget !== '') lines.push('', '[Budget]', budget)
     return lines.join('\n')
   }
 
@@ -355,7 +374,7 @@ export function install(rt) {
   // long-file attachments, busy-foreground background handoff, and live delivery.
   // Used by both `delegate_work` and `resumePausedWork` so paused delegations run
   // through the exact same path when the user clicks Continue.
-  async function dispatchDelegation({ sender, target, text, files = [], length, fromPart, parentWork, imOrigin, toUser = false, when = 'now', request, existingWork, callerWorked = false, checks = [], acceptance = '', goalTask }) {
+  async function dispatchDelegation({ sender, target, text, files = [], length, fromPart, parentWork, imOrigin, toUser = false, when = 'now', request, existingWork, callerWorked = false, checks = [], acceptance = '', evidenceRequired = '', scope = '', budget = '', goalTask }) {
     const chat = rt.chatOf(target.id)
     const agent = await rt.resolveAgent(chat)
     const status = rt.statusOf(target.id)
@@ -398,6 +417,7 @@ export function install(rt) {
           files: long.files,
           length: long.length,
           exchangeId,
+          ticket: { evidenceRequired, scope, budget },
           ...(existingWork !== undefined ? { reuseWork: true } : {}),
         })
       } catch (error) {
@@ -411,7 +431,9 @@ export function install(rt) {
       const ref = rt.workRefOf?.(exchangeId)
       // The background task opens its own work record; the declared acceptance checks
       // still belong to it, so a prose claim cannot close it.
-      if (checks.length > 0 || acceptance !== '') await rt.setWorkAcceptance?.(exchangeId, checks, acceptance)
+      if (checks.length > 0 || acceptance !== '' || evidenceRequired !== '' || scope !== '' || budget !== '') {
+        await rt.setWorkAcceptance?.(exchangeId, checks, acceptance, { evidenceRequired, scope, budget })
+      }
       const asker = rt.ownsWork(sender.id, parentWork) ? rt.botOf(state.works[parentWork].from)?.name : undefined
       const notes = [
         `Delegated${ref ? ` work #${ref}` : ''} to ${target.name} in a background task while its foreground chat is busy. Its result will return automatically when done; do not poll or message back to acknowledge.`,
@@ -428,14 +450,16 @@ export function install(rt) {
     if (joins) {
       rt.forgetDelivery?.(exchangeId)
       if (!toUser) rt.mergeWorkImOrigin?.(exchangeId, imOrigin)
-      if (!toUser && (checks.length > 0 || acceptance !== '')) await rt.setWorkAcceptance?.(exchangeId, checks, acceptance)
+      if (!toUser && (checks.length > 0 || acceptance !== '' || evidenceRequired !== '' || scope !== '' || budget !== '')) {
+        await rt.setWorkAcceptance?.(exchangeId, checks, acceptance, { evidenceRequired, scope, budget })
+      }
       workRef = rt.workRefOf?.(exchangeId)
     } else if (existingWork !== undefined && !toUser) {
       existingWork.work.state = 'open'
       delete existingWork.work.paused
       void rt.save().catch(() => {})
     } else if (!toUser) {
-      const opened = await rt.openWork(exchangeId, { from: sender.id, to: target.id, parent: parentWork, goalTask, checks, acceptance, ...(fromPart ? { fromPart } : {}), ...(imOrigin ? { imOrigin } : {}), goal: text })
+      const opened = await rt.openWork(exchangeId, { from: sender.id, to: target.id, parent: parentWork, goalTask, checks, acceptance, evidenceRequired, scope, budget, ...(fromPart ? { fromPart } : {}), ...(imOrigin ? { imOrigin } : {}), goal: text })
       workRef = opened?.ref
     }
     const binding = toUser ? undefined : rt.workBinding?.(exchangeId)
@@ -704,6 +728,18 @@ export function install(rt) {
         type: 'string',
         description: 'Optional human-readable done-when, sent to the receiver with the request. Typed checks are what the host enforces.',
       },
+      evidence_required: {
+        type: 'string',
+        description: 'Optional: what evidence the receiver must leave for this ticket, such as the command output or the files it changed. Send a finished result with it.',
+      },
+      scope: {
+        type: 'string',
+        description: 'Optional: the part of the work this ticket covers, and what is out of it.',
+      },
+      budget: {
+        type: 'string',
+        description: 'Optional: the ticket\'s usage limit, in whatever unit you were given (for example "30 min" or "2M tokens").',
+      },
       checks: {
         type: 'array',
         items: {
@@ -751,16 +787,22 @@ export function install(rt) {
       const when = args.when === 'queue' ? 'queue' : 'now'
       const acceptance = typeof args.acceptance === 'string' ? args.acceptance.trim() : ''
       if (acceptance.length > 2000) return 'The acceptance description is too long: at most 2000 characters.'
+      const evidenceRequired = typeof args.evidence_required === 'string' ? args.evidence_required.trim() : ''
+      if (evidenceRequired.length > 2000) return 'The required evidence is too long: at most 2000 characters.'
+      const scope = typeof args.scope === 'string' ? args.scope.trim() : ''
+      if (scope.length > 2000) return 'The scope is too long: at most 2000 characters.'
+      const budget = typeof args.budget === 'string' ? args.budget.trim() : ''
+      if (budget.length > 1000) return 'The budget is too long: at most 1000 characters.'
       const checked = normalizeAcceptanceChecks(args.checks, { field: 'acceptance checks' })
       if (checked.error !== undefined) return checked.error
       if (checked.checks.length > 0 && !checked.checks.some(check => check.required !== false)) {
         return 'At least one acceptance check must be required.'
       }
-      if (deliverTo === 'user' && checked.checks.length > 0) {
-        return 'Typed acceptance checks need deliver_to "me"; a reply directly to the user has no work record to verify.'
+      if (deliverTo === 'user' && (checked.checks.length > 0 || evidenceRequired !== '' || scope !== '' || budget !== '')) {
+        return 'A ticket needs deliver_to "me"; a reply directly to the user has no work record to carry its acceptance, evidence, scope or budget.'
       }
-      if (room !== undefined && checked.checks.length > 0) {
-        return 'Typed acceptance checks for group work belong to group_goal, not delegate_work.'
+      if (room !== undefined && (checked.checks.length > 0 || evidenceRequired !== '' || scope !== '' || budget !== '')) {
+        return 'Typed acceptance checks and ticket fields for group work belong to group_goal, not delegate_work.'
       }
       const request = name === '' ? undefined : rt.requestIdentity({
         caller: sender.id,
@@ -772,6 +814,9 @@ export function install(rt) {
           deliver_to: deliverTo,
           when,
           ...(acceptance === '' ? {} : { acceptance }),
+          ...(evidenceRequired === '' ? {} : { evidence_required: evidenceRequired }),
+          ...(scope === '' ? {} : { scope }),
+          ...(budget === '' ? {} : { budget }),
           ...(checked.checks.length === 0 ? {} : { checks: checked.checks }),
         },
       })
@@ -810,7 +855,7 @@ export function install(rt) {
           if (request !== undefined) request.unsent = true
           return `Not sent: work ${loop.work?.ref ? `#${loop.work.ref}` : loop.id} between you and ${target.name} is already paused waiting for the user. Wait for the user to continue or cancel it.`
         }
-        const asked = toUser ? text : `${text}${acceptanceBlock(checked.checks, acceptance)}`
+        const asked = toUser ? text : `${text}${acceptanceBlock(checked.checks, acceptance, evidenceRequired, scope, budget)}`
         if (loop.pause !== undefined) {
           const long = await rt.attachLong(asked, `Work from ${sender.name}.txt`)
           if (long === undefined) { if (request !== undefined) request.unsent = true; return tooLong(text) }
@@ -822,6 +867,9 @@ export function install(rt) {
             goalTask,
             checks: checked.checks,
             acceptance,
+            evidenceRequired,
+            scope,
+            budget,
             ...(fromPart ? { fromPart } : {}),
             ...(imOrigin ? { imOrigin } : {}),
             goal: text,
@@ -844,7 +892,7 @@ export function install(rt) {
           }
           return `Paused work${ref} before waking ${target.name}: you and ${target.name} have completed ${loop.bounces} consecutive delegations since the user last wrote. The user can click Continue on the pause card to keep going.`
         }
-        return dispatchDelegation({ sender, target, text: asked, fromPart, parentWork: work, imOrigin, toUser, when, request, callerWorked, checks: checked.checks, acceptance, goalTask })
+        return dispatchDelegation({ sender, target, text: asked, fromPart, parentWork: work, imOrigin, toUser, when, request, callerWorked, checks: checked.checks, acceptance, evidenceRequired, scope, budget, goalTask })
       }
       return request === undefined ? await send() : answer(await rt.admitRequest(request, send))
     },
@@ -1821,6 +1869,11 @@ export function install(rt) {
     const hidden = new Set()
     if (!rt.isBotSession(id)) return hidden
     const s = scopeOf(id)
+    // `tierOf` is the one place a Bot's layer is decided, and the host uses it here too:
+    // a professional Bot gets no tool that would put a card in front of the user.
+    if (tierOf(state, rt.selfOf(id)) === 'professional') {
+      for (const name of PROFESSIONAL_ASK_TOOLS) hidden.add(name)
+    }
     // group_relay is only for a group chat's own Session (relayOnly), never a Bot Session.
     hidden.add(RELAY_ONLY_TOOL)
     if (!s.main) {
@@ -2354,7 +2407,14 @@ export function install(rt) {
     held.agent = agent
     scoped.set(id, held)
     if (held.restricted !== true && typeof agent.ctx?.tools?.restrict === 'function') {
-      maskHiddenTools(agent, held, new Set(ctx.tools.schemas(agent).map(schema => schema.name)), workflowInGroup(id) ? new Set(['workflow']) : undefined)
+      // The extras `maskHiddenTools` masks besides its fixed groups: the workflow tool
+      // in a group, and a professional Bot's global ask tools. Team tools need no mask
+      // here; they were never registered into this Session's scope.
+      const extra = new Set(workflowInGroup(id) ? ['workflow'] : [])
+      if (tierOf(state, rt.selfOf(id)) === 'professional') {
+        for (const name of PROFESSIONAL_ASK_GLOBALS) if (!HIDDEN_TOOLS.includes(name)) extra.add(name)
+      }
+      maskHiddenTools(agent, held, new Set(ctx.tools.schemas(agent).map(schema => schema.name)), extra)
     }
     maskTaskGlobalTools(agent, held)
     maskConnectorTools(agent, held)
@@ -2367,8 +2427,11 @@ export function install(rt) {
   // goal made there is blocked.
   ctx.tools.guard((exec) => {
     if (!rt.isBotSession(exec.agent?.id)) return undefined
-    if (exec.name === BLOCKING_QUESTION_TOOL) return `Bots cannot use ${BLOCKING_QUESTION_TOOL}. Ask with ask_user in your own chat, or ask in your reply.`
     const botId = rt.selfOf(exec.agent?.id)
+    if (botId && tierOf(state, botId) === 'professional' && PROFESSIONAL_ASK_TOOLS.includes(exec.name)) {
+      return PROFESSIONAL_ASK_REFUSAL
+    }
+    if (exec.name === BLOCKING_QUESTION_TOOL) return `Bots cannot use ${BLOCKING_QUESTION_TOOL}. Ask with ask_user in your own chat, or ask in your reply.`
     if (botId && rt.isPluginToolBlockedForBot?.(botId, exec.name)) {
       return `Tool "${exec.name}" is disabled for this Bot by the current plugin configuration.`
     }

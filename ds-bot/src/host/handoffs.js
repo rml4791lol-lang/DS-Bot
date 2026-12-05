@@ -211,10 +211,17 @@ export function install(rt) {
   // `fromPart`: the part of the sender's own chat it wrote from, which its answer goes
   // back to when that is a background part. `imOrigin`: the IM chat that asked the
   // sender for this work, kept out of public views and Session logs.
-  function openWork(id, { from, to, parent, fromRoom, room, name, child, goalTask, fromPart, toSession, toTaskId, imOrigin, goal, state: initialState = 'open', paused, checks = [], acceptance = '' }) {
+  // Optional mandate text a caller hands down: the acceptance, the evidence it must
+  // leave, the scope it may work in, and its budget. Not given means no field, never an
+  // invented one.
+  const mandateText = (value, max) => (typeof value === 'string' && value.trim() !== '' ? headOf(value.trim(), max) : undefined)
+  function openWork(id, { from, to, parent, fromRoom, room, name, child, goalTask, fromPart, toSession, toTaskId, imOrigin, goal, state: initialState = 'open', paused, checks = [], acceptance = '', evidenceRequired, scope, budget }) {
     if (!safeKey(id)) return undefined
     const above = parent === undefined ? undefined : own(works(), parent)
     const cleanOrigin = normalizeImOrigin(imOrigin)
+    const evidenceText = mandateText(evidenceRequired, 2000)
+    const scopeText = mandateText(scope, 2000)
+    const budgetText = mandateText(budget, 1000)
     // Only assign visible #W… refs to Bot-to-Bot delegations, not internal subagents,
     // background tasks, or group posts, so user-facing work numbers stay contiguous.
     const ref = from !== undefined && to !== undefined && room === undefined && child === undefined ? nextWorkRef() : undefined
@@ -242,6 +249,9 @@ export function install(rt) {
       ...(paused !== undefined ? { paused } : {}),
       ...(goalTaskId ? { goalTask: { taskId: goalTaskId, ...(goalTaskAttemptId ? { attemptId: goalTaskAttemptId } : {}) } } : {}),
       ...(acceptance ? { acceptance } : {}),
+      ...(evidenceText === undefined ? {} : { evidenceRequired: evidenceText }),
+      ...(scopeText === undefined ? {} : { scope: scopeText }),
+      ...(budgetText === undefined ? {} : { budget: budgetText }),
       ...(Array.isArray(checks) && checks.length > 0 ? { checks } : {}),
       rounds: 0,
       worked: false,
@@ -955,9 +965,15 @@ export function install(rt) {
   // A message that joined an unread request can add or replace its acceptance
   // declaration before the receiver starts. The new declaration is the one the
   // receiver sees in the joined text, so it is also the one the host must enforce.
-  function setWorkAcceptance(id, checks = [], acceptance = '') {
+  function setWorkAcceptance(id, checks = [], acceptance = '', mandate = {}) {
     const work = works()[id]
     if (work === undefined) return Promise.resolve(false)
+    const evidenceText = mandateText(mandate.evidenceRequired, 2000)
+    const scopeText = mandateText(mandate.scope, 2000)
+    const budgetText = mandateText(mandate.budget, 1000)
+    if (evidenceText !== undefined) work.evidenceRequired = evidenceText
+    if (scopeText !== undefined) work.scope = scopeText
+    if (budgetText !== undefined) work.budget = budgetText
     if (Array.isArray(checks) && checks.length > 0) {
       work.checks = checks
       work.verification = pendingAcceptance(checks, 'Waiting for matching executed evidence for every acceptance check.', work.attempt?.id)

@@ -652,7 +652,11 @@ test('the admin and member prompts carry the goal block', async (t) => {
   host.finish('gb', 'draft written')
   await settle(() => result() !== undefined)
 
-  const again = host.round('c2', host.say('@Tester hello'))
+  // A user message calls Main Bots only (ADR-018); the admin calls Tester for it.
+  const again = host.round('c2', host.say('@Chief check with Tester'))
+  await settle(() => host.agentOf('ga').calls.length === 2)
+  host.begin('ga')
+  host.finish('ga', '@Tester hello')
   await settle(() => host.agentOf('gc').calls.length === 1)
   assert.match(text(host.begin('gc')), /You have no task in this stage\./)
   host.finish('gc', '[PASS]')
@@ -1059,12 +1063,12 @@ test('a draft queued with another post still calls the admin on its note', async
   const draft = host.takeGoal()
   // The draft lands first; the user's own message, queued second, opens the round.
   host.emit('r1', 'user/message', { content: draft.content, source: draft.source })
-  const result = host.round('c1', host.say('@Tester look at this'))
-  await settle(() => host.agentOf('gc').calls.length === 1)
+  const result = host.round('c1', host.say('@Chief look at this'))
   await settle(() => host.agentOf('ga').calls.length === 1)
   assert.match(text(host.agentOf('ga').calls[0]), /the user wants to set a goal for this group/)
   host.begin('ga')
-  host.finish('ga', 'Aligning it.')
+  host.finish('ga', '@Tester look at this')
+  await settle(() => host.agentOf('gc').calls.length === 1)
   host.begin('gc')
   host.finish('gc', '[PASS]')
   await settle(() => result() !== undefined)
@@ -1264,6 +1268,8 @@ test('post_to_group waits until an active group_goal completes and reports once 
 test('a scoped mid-round post_to_group by the primary Main Bot does not suppress standalone group_goal outcome alert (#1894)', async (t) => {
   const lab = { id: 'r2', name: 'Lab', members: ['b', 'c'], mode: 'admin', admin: 'b', named: true, sessions: { b: 'lb', c: 'lc' }, log: [], seq: 0, seen: {} }
   const host = await start(t, {}, undefined, { r2: lab })
+  // The user may only talk to a Main Bot (ADR-018); the Lab admin b is one here.
+  await host.call('set-main', { id: 'b', main: true })
   const oneStage = [CHECKED_STAGE({ title: 'Ship', acceptance: 'green', tasks: [{ bot: 'Tester', task: 'verify' }] })]
   assert.match(await host.tool('group_goal', { action: 'start', title: 'Scoped Goal', objective: 'Deliver', acceptance: 'green', stages: oneStage }, 'lb'), /Started\./)
 

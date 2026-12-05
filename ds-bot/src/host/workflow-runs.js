@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { evidenceFromEvents } from './task-evidence.js'
-import { listDefinitions, readDefinition, removeDefinition, saveDefinition } from './workflow-definitions.js'
+import { listDefinitions, listProjectDefinitions, readDefinition, removeDefinition, saveDefinition } from './workflow-definitions.js'
 
 export const WORKFLOW_TOOL = 'workflow'
 const KEPT_RUNS = 200
@@ -730,7 +730,17 @@ export function install(rt) {
     workflowRunDismiss: dismiss,
     workflowRunSave: saveFromRun,
     workflowRunAgain: runAgain,
-    workflowDefinitionsView: () => listDefinitions(definitionsDir()),
+    // Without a folder, the global list as before. With one, the project's definitions
+    // join the global ones only once the user has trusted that folder; the answer then
+    // also names the folders it did not read. A project file shadows a global one.
+    workflowDefinitionsView: (folder) => {
+      const global = listDefinitions(definitionsDir())
+      if (typeof folder !== 'string' || folder.trim() === '') return global
+      if (rt.isTrustedFolder?.(folder) !== true) return { items: global, warnings: [{ folder, reason: 'untrusted' }] }
+      const project = listProjectDefinitions(folder, { trusted: true })
+      const projectIds = new Set(project.map(def => def.id))
+      return { items: [...project, ...global.filter(def => !projectIds.has(def.id))], warnings: [] }
+    },
     workflowDefinitionView: id => readDefinition(definitionsDir(), text(id)),
     workflowDefinitionRemove: id => removeDefinition(definitionsDir(), text(id)),
     // The subagents of the runs on record: a stopped chat turn leaves them to their job.

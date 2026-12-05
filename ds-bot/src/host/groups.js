@@ -2053,7 +2053,8 @@ export function install(rt) {
       rt.goalUserMessage?.(room.id)
       const { all, found } = mentionsIn(post.text ?? '', members)
       const { speakers, ordered } = openingCall(room, { text: post.text ?? '' })
-      callIn(round, speakers, all || found.length > 0 ? 'the user mentioned you' : 'new message from the user', undefined, { ordered })
+      const namedMains = found.filter(bot => rt.isMain(bot.id))
+      callIn(round, speakers, all || namedMains.length > 0 ? 'the user mentioned you' : 'new message from the user', undefined, { ordered })
     }
     releaseParked(room, round)
     round.nudge?.()
@@ -2557,6 +2558,19 @@ export function install(rt) {
     if (opener.progress) return at(found)
     if (opener.late) return at(found.length > 0 ? found : members.filter(bot => bot.id === opener.askedBy))
     if (opener.member) return at(found)
+    // A user's message only ever calls Main Bots (ADR-018): a professional Bot never
+    // talks to the user, so its name is not a call, and a mention of it stays a line
+    // the Main Bots read and hand on. The group's own mode still decides which Main
+    // Bots answer: the admin alone, or every Main Bot in turn.
+    if (opener.botId === undefined) {
+      const mains = members.filter(bot => rt.isMain(bot.id))
+      const mainAdmin = admin !== undefined && rt.isMain(admin.id) ? admin : undefined
+      const namedMains = found.filter(bot => rt.isMain(bot.id))
+      if (namedMains.length > 0 && !all) return at(namedMains)
+      if (!all && room.mode === 'admin' && mainAdmin) return at([mainAdmin])
+      const speakers = mainAdmin ? [mainAdmin, ...mains.filter(bot => bot !== mainAdmin)] : mains
+      return { speakers, ordered: !all && speakers.length > 1 }
+    }
     if (found.length > 0 && !all) return at(found)
     if (!all && room.mode === 'admin' && admin) return at([admin])
     const speakers = admin ? [admin, ...members.filter(bot => bot !== admin)] : members

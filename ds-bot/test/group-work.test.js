@@ -16,7 +16,9 @@ let rt
 // Chief, the admin of group 'r1', speaks there from 'ga'; Writer from 'gb'; Tester from 'gc'.
 const seed = (room = {}, extraRooms = {}, bots = {}, top = {}) => ({
   version: 1,
-  mainBotIds: ['a'],
+  // These rounds test the group machinery; a user message calls Main Bots only
+  // (ADR-018), so every member that answers one is a Main Bot here.
+  mainBotIds: ['a', 'b', 'c'],
   bots: {
     a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'a', createdAt: 1, ...bots.a },
     b: { id: 'b', name: 'Writer', role: 'Write', sessionId: 'b', createdAt: 2, ...bots.b },
@@ -125,6 +127,10 @@ async function start(t, room, services, extraRooms, bots, llm, top, files = {}) 
   await tool('list_bots', {}, 'a')
   return { home, ctx, agentOf, emit, emitScoped, tool, call, begin, finish, round, say, takePost, selected }
 }
+
+// The default seed keeps Writer and Tester Main Bots so the user may call them
+// (ADR-018); tests about an ordinary member's own rights start with Writer ordinary.
+const startOrdinary = (t, room, services, extraRooms) => start(t, room, services, extraRooms, undefined, undefined, { mainBotIds: ['a'] })
 
 // The save before a group post runs on a timer; waiting with setImmediate starves it.
 const until = async (check, ms = 3000) => {
@@ -250,7 +256,7 @@ test('delegate_work from a member the round moved on from calls the other member
 })
 
 test('delegate_work from a group does not reach a Bot outside it', async (t) => {
-  const host = await start(t, { members: ['a', 'b'], sessions: { a: 'ga', b: 'gb' } })
+  const host = await startOrdinary(t, { members: ['a', 'b'], sessions: { a: 'ga', b: 'gb' } })
   await assert.rejects(host.tool('delegate_work', { to: 'Tester', goal: '帮忙测一下' }, 'ga'),
     { message: 'Not sent: Tester is not in "Ops", and work for this group stays in it. Ask the user to add Tester to the group, or add it yourself with update_group first.' })
   await assert.rejects(host.tool('delegate_work', { to: 'Tester', goal: '帮忙测一下' }, 'gb'),
@@ -744,9 +750,13 @@ test('a late post that calls a member reaches it every time, with no count to st
 const logLines = host => JSON.parse(readFileSync(join(host.home, 'state.json'), 'utf8')).rooms.r1.log
 const busyRound = async (t, room, services) => {
   const host = await start(t, room, services)
+  // The user may only call a Main Bot (ADR-018). Writer is one for the opening, then
+  // ordinary for the rest of the test, which is what its posts are testing.
+  await host.call('set-main', { id: 'b', main: true })
   const first = host.round('c1', host.say('@Writer 整理文档'))
   await settle(() => host.agentOf('gb').calls.length === 1)
   host.begin('gb')
+  await host.call('set-main', { id: 'b', main: false })
   host.emit('gb', 'tool/call', { callId: 'k1', name: 'pwsh', arguments: '{}' })
   await settle(() => true)
   return { host, first }
@@ -923,7 +933,7 @@ test('a long post still calls a member named in its opening', async (t) => {
 
 test('an ordinary member\'s long post calls the member it names past the preview', async (t) => {
   const store = fakeAttachments()
-  const host = await start(t, {}, { attachments: store })
+  const host = await startOrdinary(t, {}, { attachments: store })
   const message = `${filler(LONG_HEAD)}@Tester 看一下${filler(MESSAGE_INLINE_MAX)}`
   const posted = await host.tool('post_to_group', { group: 'Ops', message }, 'b')
   assert.match(posted, /^Posted in "Ops"\. Members reply there/)
@@ -943,7 +953,7 @@ test('an ordinary member\'s long post calls the member it names past the preview
 })
 
 test('an ordinary member\'s long post that names nobody still calls nobody', async (t) => {
-  const host = await start(t, {}, { attachments: fakeAttachments() })
+  const host = await startOrdinary(t, {}, { attachments: fakeAttachments() })
   const message = filler(MESSAGE_INLINE_MAX + 1)
   const posted = await host.tool('post_to_group', { group: 'Ops', message }, 'b')
   assert.match(posted, /Nobody answers it: your post only calls the members you name with @Name\./)
@@ -957,7 +967,7 @@ test('an ordinary member\'s long post that names nobody still calls nobody', asy
 })
 
 test('an ordinary member\'s long @all past the preview still calls nobody', async (t) => {
-  const host = await start(t, {}, { attachments: fakeAttachments() })
+  const host = await startOrdinary(t, {}, { attachments: fakeAttachments() })
   const message = `${filler(LONG_HEAD)}@all 看一下${filler(MESSAGE_INLINE_MAX)}`
   assert.ok(message.indexOf('@all') >= LONG_HEAD)
   const posted = await host.tool('post_to_group', { group: 'Ops', message }, 'b')
@@ -971,7 +981,7 @@ test('an ordinary member\'s long @all past the preview still calls nobody', asyn
 })
 
 test('a long post does not call a name that sits in code past the preview', async (t) => {
-  const host = await start(t, {}, { attachments: fakeAttachments() })
+  const host = await startOrdinary(t, {}, { attachments: fakeAttachments() })
   const message = `${filler(LONG_HEAD)}\n\`@Tester\`\n${filler(MESSAGE_INLINE_MAX)}`
   assert.ok(message.indexOf('@Tester') > LONG_HEAD)
   assert.ok(message.length > MESSAGE_INLINE_MAX)
@@ -1061,7 +1071,7 @@ test('a post with no round running keeps the old way: queued, no logged mark', a
 
 // A member posts into a group it is in; nobody answers a post that names nobody.
 test('an ordinary member posts into its group from its own chat; nobody answers', async (t) => {
-  const host = await start(t)
+  const host = await startOrdinary(t)
   const posted = await host.tool('post_to_group', { group: 'Ops', message: '文档有了新进展' }, 'b')
   assert.match(posted, /Nobody answers it: your post only calls the members you name with @Name\.$/)
   assert.equal(host.agentOf('r1').calls.length, 1)
@@ -1108,7 +1118,7 @@ test('a post from a Bot with brackets in its name reaches the group and its memb
 })
 
 test('a member post that names only itself calls nobody', async (t) => {
-  const host = await start(t)
+  const host = await startOrdinary(t)
   const rejected = await host.tool('post_to_group', { group: 'Ops', message: '@Writer 记一下', report_back: true }, 'b')
   assert.match(rejected, /Nobody would answer: your post only calls the members you name/)
   assert.equal(host.agentOf('r1').calls.length, 0)
@@ -1124,7 +1134,7 @@ test('a member post that names only itself calls nobody', async (t) => {
 })
 
 test('a member post with @all calls nobody', async (t) => {
-  const host = await start(t)
+  const host = await startOrdinary(t)
   await host.tool('post_to_group', { group: 'Ops', message: '@all 看一下文档' }, 'b')
   const first = host.round('c1', host.takePost())
   await settle(() => first() !== undefined)
@@ -1134,7 +1144,7 @@ test('a member post with @all calls nobody', async (t) => {
 })
 
 test('a member post that names nobody is rejected with report_back', async (t) => {
-  const host = await start(t)
+  const host = await startOrdinary(t)
   const posted = await host.tool('post_to_group', { group: 'Ops', message: '快看文档', report_back: true }, 'b')
   assert.match(posted, /Nobody would answer: your post only calls the members you name/)
   assert.equal(host.agentOf('r1').calls.length, 0)
@@ -1171,7 +1181,7 @@ test('a member post that calls nobody does not pick the speakers over a user mes
 })
 
 test('a member cannot post into a group it is not in', async (t) => {
-  const host = await start(t, {}, undefined, {
+  const host = await startOrdinary(t, {}, undefined, {
     r2: { id: 'r2', name: 'Lab', members: ['a', 'c'], mode: 'admin', admin: 'a', named: true, sessions: {}, log: [], seq: 0, seen: {} },
   })
   const posted = await host.tool('post_to_group', { group: 'Lab', message: '看一下' }, 'b')
@@ -1791,7 +1801,7 @@ test('the team view says when each Session\'s running turn began, for the clock 
 // 公开#124: a Bot deleted while it worked stayed "thinking" until DSH restarted, and the
 // Bot that had asked it something never heard back.
 test('deleting a working Bot clears its activity and tells the Bots waiting for its reply', async (t) => {
-  const host = await start(t)
+  const host = await startOrdinary(t)
   host.emit('b', 'turn/start', { turn: 1 })
   host.emit('b', 'user/message', { content: [{ type: 'text', text: '[Message from Chief]\nwrite the docs' }], source: { kind: 'bot', role: 'request', senderSessionId: 'a', senderName: 'Chief', exchangeId: 'x1', hop: 1 } })
   host.emit('b', 'tool/call', { callId: 'k1', name: 'pwsh', arguments: '{}' })
@@ -2591,7 +2601,7 @@ test('a batch wake brings the images and files of a result line along', async (t
 // Three Bots call one member: a call of another Bot stays a call of its own, answered by
 // its own turn, and wakes only the Bot that made it.
 test('a member three Bots called answers each call in a turn of its own and wakes each caller once', async (t) => {
-  const host = await start(t, { members: ['a', 'b', 'c', 'd'], sessions: { a: 'ga', b: 'gb', c: 'gc', d: 'gd' } }, undefined, undefined, { d: {} })
+  const host = await start(t, { members: ['a', 'b', 'c', 'd'], sessions: { a: 'ga', b: 'gb', c: 'gc', d: 'gd' } }, undefined, undefined, { d: {} }, undefined, { mainBotIds: ['a', 'b', 'c', 'd'] })
   const first = host.round('c1', host.say('@Chief @Tester @Reviewer 各自给 Writer 安排一件事'))
   await settle(() => ['ga', 'gc', 'gd'].every(id => host.agentOf(id).calls.length === 1))
   host.begin('ga')
@@ -3269,7 +3279,7 @@ test('stopping, deleting, or restarting a group settles pending roomReports inst
 })
 
 test('ordinary member post_to_group without @mention stays quiet and rejects report_back: true (#1894)', async (t) => {
-  const host = await start(t)
+  const host = await startOrdinary(t)
   const quiet = await host.tool('post_to_group', { group: 'Ops', message: '同步一下进展，无需回复' }, 'b')
   assert.match(quiet, /Nobody answers it/)
   assert.deepEqual(rt.state.roomReports ?? {}, {})
@@ -3312,7 +3322,7 @@ test('mid-round post_to_group held by idlePaused reports paused instead of hangi
 
 test('deleting a working group member settles pending roomReports cleanly (#1894)', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const host = await start(t)
+  const host = await startOrdinary(t)
   await host.tool('post_to_group', { group: 'Ops', message: '@Writer 跑个耗时检查' }, 'a')
   const round = host.round('c1', host.takePost())
   await settle(() => host.agentOf('gb').calls.length === 1)

@@ -15,7 +15,9 @@ let rt
 
 const TEAM = {
   version: 1,
-  mainBotIds: ['chief'],
+  // Writer shows and answers view cards in these tests (ADR-018: a professional
+  // Bot's session carries no such tool), so it is a Main Bot here.
+  mainBotIds: ['chief', 'writer'],
   bots: {
     chief: { id: 'chief', name: 'Chief', role: 'Lead', sessionId: 'chief', createdAt: 1 },
     writer: {

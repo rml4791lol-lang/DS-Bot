@@ -182,6 +182,9 @@ test('a new group Session waits for capabilities before its first member prompt'
 async function team(call, sent) {
   const chief = (await call('state', {})).value.mainBotId
   const writer = (await call('create-bot', { name: 'Writer' })).value
+  // A user message calls Main Bots only (ADR-018); these rounds test the group
+  // machinery, so the second speaker is a Main Bot too.
+  await call('set-main', { id: writer.id, main: true })
   const room = (await call('create-room', { name: 'R1', members: [chief, writer.id] })).value
   await call('update-room', { id: room.id, mode: 'everyone' })
   sent.length = 0
@@ -515,7 +518,8 @@ test('a member deleted while its group Session is made is left out, and the Sess
   const { call, emit, userMessage, relay, answer, stop, sent, rt , ctx } = start()
   t.after(stop)
   const room = await team(call, sent)
-  const writer = rt.state.rooms[room.id].members.find(id => !rt.isMain(id))
+  // `team()` makes both speakers Main Bots; the second one is deleted mid-round.
+  const writer = rt.state.rooms[room.id].members.find(id => id !== rt.state.mainBotIds[0])
   const archived = []
   ctx.workspaceRegistry.archiveSession = async (sessionId) => { archived.push(sessionId) }
   await emit(room.id, userMessage('Start'))
@@ -535,6 +539,9 @@ test('a member deleted while its group Session is made is left out, and the Sess
   }
   await answer(first.sessionId, first.message.source.exchangeId, 'Chief here.', 1)
   const sessionId = await making
+  // A Main Bot cannot be deleted; take its Main Bot role off first. The round already
+  // picked its speakers, so this changes nothing in it.
+  await call('set-main', { id: writer, main: false })
   assert.equal((await call('delete-bot', { id: writer })).ok, true)
   release()
 
@@ -946,6 +953,8 @@ test('a member still at work is shown with the group messages it has not read ye
   const chief = (await call('state', {})).value.mainBotId
   const writer = (await call('create-bot', { name: 'Writer' })).value
   const editor = (await call('create-bot', { name: 'Editor' })).value
+  await call('set-main', { id: writer.id, main: true })
+  await call('set-main', { id: editor.id, main: true })
   const room = (await call('create-room', { name: 'R1', members: [chief, writer.id, editor.id] })).value
   await call('update-room', { id: room.id, mode: 'everyone' })
   sent.length = 0
@@ -985,6 +994,9 @@ async function trio(call, sent) {
   const chief = (await call('state', {})).value.mainBotId
   const writer = (await call('create-bot', { name: 'Writer' })).value
   const tester = (await call('create-bot', { name: 'Tester' })).value
+  // A user message calls Main Bots only (ADR-018); these rounds test the group machinery.
+  await call('set-main', { id: writer.id, main: true })
+  await call('set-main', { id: tester.id, main: true })
   const room = (await call('create-room', { name: 'R3', members: [chief, writer.id, tester.id] })).value
   await call('update-room', { id: room.id, mode: 'admin' })
   sent.length = 0
@@ -1780,6 +1792,8 @@ test('removing or deleting a speaking member immediately resolves its round wait
     const chief = (await call('state', {})).value.mainBotId
     const writer = (await call('create-bot', { name: 'Writer' })).value
     const tester = (await call('create-bot', { name: 'Tester' })).value
+    await call('set-main', { id: writer.id, main: true })
+    await call('set-main', { id: tester.id, main: true })
     const room = (await call('create-room', { name: `R-${action}`, members: [chief, writer.id, tester.id] })).value
     await call('update-room', { id: room.id, mode: 'everyone' })
     sent.length = 0
@@ -1800,7 +1814,11 @@ test('removing or deleting a speaking member immediately resolves its round wait
 
     // Remove or delete Writer mid-turn: waiter must settle immediately without 4-minute timeout!
     if (action === 'remove') await rt.updateRoom(room.id, { members: [chief, tester.id] })
-    else await rt.deleteBot(writer.id)
+    else {
+      // A Main Bot cannot be deleted; take its Main Bot role off first.
+      await call('set-main', { id: writer.id, main: false })
+      await rt.deleteBot(writer.id)
+    }
 
     assert.equal(rt.state.questions[writerSid], undefined, 'stale question card must be cleaned on dropGroupSession')
     assert.equal(rt.state.views[writerSid], undefined, 'stale view card must be cleaned on dropGroupSession')

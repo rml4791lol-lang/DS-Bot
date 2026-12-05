@@ -1187,6 +1187,8 @@ test('bot-task-read excludes inherited foreground chat history, renders task-bri
   assert.equal(movedItems.some(it => it.kind === 'user' && it.text === 'Run full release check'), true, 'fg-handoff taskPage must include the moved turn prompt')
 
   // 3) First-turn fg-handoff (startSeq === 0) + follow-up turn 2 must preserve turn 1 in bot-task-read.
+  // The user may follow up a background task only on a Main Bot (ADR-018).
+  await env.callApi('set-main', { id: 'b', main: true })
   const dmB = env.agentMap.get('dm-b')
   await env.emit('dm-b', 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'First turn prompt' }] })
   await env.emit('dm-b', 'turn/start', { turn: 1 })

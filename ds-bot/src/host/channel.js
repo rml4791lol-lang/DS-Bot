@@ -20,6 +20,7 @@ import { observeGitWorktreeStatus, probeBotWorktree } from './bot-worktree.js'
 import { observeBotRuntime } from './bot-runtime-view.js'
 import { createWorktreeHold } from './worktree-hold.js'
 import { BACKGROUND_AFTER_MAX_SEC, COLORS, EXTRA_COLORS, ROUTE } from './constants.js'
+import { tierOf } from '../shared/left-column.js'
 
 const STAGED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 const STAGED_MS = 30 * 60_000
@@ -635,7 +636,7 @@ export function install(rt) {
           await rt.load()
           return ok(readModelPayload(await rt.workflowRunAgain(body)))
         case 'workflow-definitions':
-          return ok(readModelPayload(rt.workflowDefinitionsView()))
+          return ok(readModelPayload(rt.workflowDefinitionsView(typeof body.folder === 'string' && body.folder.trim() !== '' ? body.folder : undefined)))
         case 'workflow-definition':
           return ok(readModelPayload(rt.workflowDefinitionView(body.id)))
         case 'workflow-definition-remove':
@@ -924,7 +925,9 @@ export function install(rt) {
           const bot = rt.botOf(result.task.botId)
           const room = rt.roomOf(roomId)
           await rt.save()
-          if (bot !== undefined && room?.members.includes(bot.id)) {
+          // A note for a professional Bot's task stays on the task record; the user's
+          // words are not delivered into its Session (ADR-018).
+          if (bot !== undefined && !professionalTarget(bot.id) && room?.members.includes(bot.id)) {
             await rt.sendUser({
               sessionId: roomId,
               content: [{ type: 'text', text: `@${bot.name} ${result.task.notes.at(-1).text}` }],
@@ -1184,6 +1187,7 @@ export function install(rt) {
           await rt.load()
           const botId = String(body.botId ?? '')
           if (!rt.botOf(botId)) return fail('Unknown Bot', 'bot/not-found')
+          if (professionalTarget(botId)) return fail(PROFESSIONAL_REFUSAL, 'bot/refused')
           if (body.outcome !== undefined && !['done', 'skip', 'returned'].includes(body.outcome)) return fail('Nothing to send', 'bot/invalid')
           const hold = rt.browserChannel.holdOf(botId)
           if (hold === null) return fail('This browser is not held', 'bot/forbidden')
@@ -1267,6 +1271,7 @@ export function install(rt) {
           await rt.load()
           const bot = rt.botOf(String(body.botId ?? ''))
           if (bot === undefined) return fail('Unknown Bot', 'bot/not-found')
+          if (professionalTarget(bot.id)) return fail(PROFESSIONAL_REFUSAL, 'bot/refused')
           const taskId = String(body.taskId ?? '')
           const task = (bot.tasks ?? []).find(item => item?.id === taskId)
           if (task === undefined) return fail('Unknown task', 'bot/not-found')
@@ -1335,6 +1340,13 @@ export function install(rt) {
     return undefined
   }
 
+  // A professional Bot's Session is never the user's chat (ADR-018): its work comes
+  // from the Bot that leads it. The user may still write in the group it works in; that
+  // message goes to the group's own Session, not to a member's Session.
+  const professionalTarget = (botId) => botId !== undefined && tierOf(state, botId) === 'professional'
+  const PROFESSIONAL_REFUSAL = 'This professional Bot does not talk with people. Tell the Bot that leads it instead.'
+  const refuseProfessional = () => Object.assign(new Error(PROFESSIONAL_REFUSAL), { code: 'bot/refused' })
+
   async function sendUser({ sessionId: ref, content, requestId: providedRequestId, mode = 'queue' }) {
     const callerSupplied = providedRequestId !== undefined
     const requestId = providedRequestId ?? randomUUID()
@@ -1344,6 +1356,7 @@ export function install(rt) {
       ?? (room !== undefined ? rt.sessionOfRoom(room)
         : past !== undefined ? rt.sessionOfRoom(rt.roomOf(past.roomId)) : ref)
     const ownerBotId = rt.chatOwners.get(sessionId)
+    if (professionalTarget(ownerBotId ?? rt.groupOwners.get(sessionId)?.botId)) throw refuseProfessional()
     if (await rt.isAdmittedForSend?.({ ref, sessionId, requestId, callerSupplied })) return
     if (ownerBotId !== undefined && !rt.groupOwners.has(sessionId) && !rt.taskOwners?.has(sessionId)) {
       const bot = rt.botOf(ownerBotId)
@@ -1386,6 +1399,7 @@ export function install(rt) {
   // earlier part of its own chat means the current one.
   async function answerQuestion(sessionRef, questionId, answer, requestId) {
     const sessionId = ownThreadTarget(sessionRef) ?? sessionRef
+    if (professionalTarget(rt.chatOwners.get(sessionId) ?? rt.groupOwners.get(sessionId)?.botId)) throw refuseProfessional()
     const question = rt.own(state.questions, sessionId)
     if (question === undefined || question.id !== questionId) throw Object.assign(new Error('This question is no longer open'), { code: 'bot/stale' })
     const reply = questionReply(question, answer)
@@ -1407,6 +1421,7 @@ export function install(rt) {
 
   async function answerView(sessionRef, viewId, action, values, requestId) {
     const sessionId = ownThreadTarget(sessionRef) ?? sessionRef
+    if (professionalTarget(rt.chatOwners.get(sessionId) ?? rt.groupOwners.get(sessionId)?.botId)) throw refuseProfessional()
     const pending = rt.own(state.views, sessionId)
     if (pending === undefined || pending.id !== viewId) throw Object.assign(new Error('This view is no longer open'), { code: 'bot/stale' })
     const checked = validateViewAnswer(pending.view, action, values)

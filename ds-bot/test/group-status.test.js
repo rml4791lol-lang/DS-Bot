@@ -15,7 +15,9 @@ let rt
 // Chief in its own chat 'a'; Writer, the admin of group 'r1', speaks there from 'gb'.
 const seed = () => ({
   version: 1,
-  mainBotIds: ['a'],
+  // Writer is the group's admin and answers the user there; a user message calls
+  // Main Bots only (ADR-018).
+  mainBotIds: ['a', 'b'],
   bots: {
     a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'a', createdAt: 1 },
     b: { id: 'b', name: 'Writer', role: 'Write', sessionId: 'b', createdAt: 2 },

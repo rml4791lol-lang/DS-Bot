@@ -554,6 +554,9 @@ export function install(rt) {
       state.prefs.theme = LEGACY_THEMES[state.prefs.theme]
       migrated = true
     }
+    // Working folders the user approved; their `.anbot/` files load only from these.
+    if (!Array.isArray(state.trustedFolders)) state.trustedFolders = []
+    else state.trustedFolders = state.trustedFolders.filter(folder => typeof folder === 'string' && folder !== '')
     if (state.works === null || typeof state.works !== 'object' || Array.isArray(state.works)) state.works = {}
     if (state.closedWorks === null || typeof state.closedWorks !== 'object' || Array.isArray(state.closedWorks)) state.closedWorks = {}
     if (state.pairLoops === null || typeof state.pairLoops !== 'object' || Array.isArray(state.pairLoops)) state.pairLoops = {}

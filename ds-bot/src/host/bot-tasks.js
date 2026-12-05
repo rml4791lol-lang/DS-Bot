@@ -17,6 +17,7 @@ import { textOf } from './text.js'
 import { activeTasksOf, isActiveTask, retiredTaskSessionIds, taskSessionIds, threadCurrentOfPart, threadOfPart } from './threads.js'
 import { output } from './tools.js'
 import { answerSender, cutOffText, turnFailure } from './turns.js'
+import { reportOf } from './work-report.js'
 
 const TITLE_MAX = 80
 const MOVED_PROMPT_MAX = 2000
@@ -779,11 +780,14 @@ export function install(rt) {
     return task.status
   }
 
-  const taskViewOf = (bot) => tasksOf(bot).map(task => ({
+  const taskViewOf = (bot) => tasksOf(bot).map((task) => {
+    const report = task.workId === undefined ? undefined : reportOf(state.works?.[task.workId])
+    return {
     id: task.id,
     title: task.title,
     status: statusOf(task),
     sessionId: task.sessionId,
+    ...(report === undefined ? {} : { report }),
     ...(task.roomId ? { roomId: task.roomId } : {}),
     ...(task.origin ? { origin: task.origin } : {}),
     ...(Array.isArray(task.segments) && task.segments.length > 0 ? { parts: task.segments.map(segment => segment.sessionId) } : {}),
@@ -794,7 +798,8 @@ export function install(rt) {
     ...(task.summary ? { summary: task.summary } : {}),
     ...(task.error ? { error: task.error } : {}),
     running: isActiveTask(task) && (rt.live.get(task.sessionId)?.turn !== undefined || (rt.runningJobs?.(task.sessionId)?.length ?? 0) > 0),
-  }))
+    }
+  })
 
   // Settles a task into a terminal state (`completed`, `failed`, `stopped`, `interrupted`),
   // closes any parent handoff sub-work, notifies the foreground chat via `rt.deliver`
@@ -2906,7 +2911,7 @@ export function install(rt) {
   // Spawns a dedicated background task (`origin: 'bot-handoff'`) for an incoming peer
   // Bot request while the target Bot's foreground chat is busy, without switching the
   // user's visible foreground session or interrupting desktop drafts/IME.
-  async function spawnBotHandoffTask(target, fromSessionId, { fromBot, fromPart, parentWork, imOrigin, text, files = [], length, exchangeId, reuseWork = false }) {
+  async function spawnBotHandoffTask(target, fromSessionId, { fromBot, fromPart, parentWork, imOrigin, text, files = [], length, exchangeId, reuseWork = false, ticket }) {
     const id = newId()
     const now = Date.now()
     const title = oneLine(`From ${fromBot.name}: ${text}`, TITLE_MAX)
@@ -2929,7 +2934,7 @@ export function install(rt) {
     const prevToTaskId = prevWork?.toTaskId
     const opened = reuseWork
       ? (rt.setWorkTargetSession?.(exchangeId, sessionId, task.id), rt.resolveWork?.(exchangeId)?.work)
-      : rt.openWork?.(exchangeId, { from: fromBot.id, to: target.id, parent: parentWork, ...(fromPart ? { fromPart } : {}), ...(imOrigin ? { imOrigin } : {}), toSession: sessionId, toTaskId: task.id, goal: text })
+      : rt.openWork?.(exchangeId, { from: fromBot.id, to: target.id, parent: parentWork, ...(ticket ? { evidenceRequired: ticket.evidenceRequired, scope: ticket.scope, budget: ticket.budget } : {}), ...(fromPart ? { fromPart } : {}), ...(imOrigin ? { imOrigin } : {}), toSession: sessionId, toTaskId: task.id, goal: text })
     const workRef = opened?.ref ?? rt.workRefOf?.(exchangeId)
     try {
       await rt.deliver({

@@ -19,7 +19,8 @@ const waitFor = async (check, timeoutMs = 2000) => {
 
 const makeTeam = (over = {}) => ({
   version: 1,
-  mainBotIds: ['a'],
+  // The user chats with Helper directly in these tests (ADR-018: Main Bots only).
+  mainBotIds: ['a', 'b'],
   workspaceId: 'w1',
   bots: {
     a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', createdAt: 1 },
