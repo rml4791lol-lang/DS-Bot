@@ -191,6 +191,10 @@ export function install(rt) {
     memory: rt.memoryEnabled !== false,
     // Set while another dsh host holds the team (store.js): why this one cannot change it.
     readOnly: rt.readOnly() ?? null,
+    // The Bot data folder, so the Team page can name the backup location before a reset.
+    dataPath: rt.home,
+    // The last team reset (team-reset.js): where its backup is and what it removed.
+    teamReset: state.teamReset ?? null,
     // IM connections (settings → IM): one per chat-app bot the user added.
     im: rt.imView?.() ?? { connections: [], platforms: [] },
     // The computer-use switch, the provider it mounts, and each Bot's level and app grants.
@@ -784,6 +788,11 @@ export function install(rt) {
           await rt.load()
           await rt.deleteBot(body.id)
           return ok(view())
+        // The user's own restart: a checked full backup first, then the product's delete
+        // paths for every Bot, group chat, goal and work ticket, and a fresh first Anbot.
+        case 'team-reset':
+          await rt.load()
+          return ok(await rt.resetTeam())
         case 'private-release':
           await rt.load()
           await rt.releaseArchive(String(body.id ?? ''))

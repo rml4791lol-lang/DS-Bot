@@ -1286,12 +1286,14 @@ export function install(rt) {
     await rt.save()
   }
 
-  async function deleteBot(id) {
+  // `allowMain` is for the team reset only: that reset removes the Main Bot role in the
+  // same step, so the roster may be empty before the fresh Anbot is made.
+  async function deleteBot(id, { allowMain = false } = {}) {
     const bot = liveBot(id)
     rt.workspaceHold?.assertUnheld(rt.chatOf(id))
     if (bot === undefined) throw new Error('Unknown Bot')
     if (bot.checkpointRestore !== undefined) throw new Error('Resolve the interrupted checkpoint restore before deleting this Bot.')
-    if (rt.isMain(id)) throw new Error('A Main Bot cannot be deleted; remove its Main Bot role first')
+    if (!allowMain && rt.isMain(id)) throw new Error('A Main Bot cannot be deleted; remove its Main Bot role first')
     rt.workspaceHold?.assertCanDelete(bot)
     deleting.add(id)
     try {
@@ -1316,6 +1318,7 @@ export function install(rt) {
       await rt.releaseBot(id, [...parts, ...rt.groupSessionsOf(id)])
       if (closedArchive !== undefined) state.privateArchives = [...(state.privateArchives ?? []).filter(entry => entry.id !== id), closedArchive]
       delete state.bots[id]
+      state.mainBotIds = state.mainBotIds.filter(other => other !== id)
       rt.forgetBotRequests?.(id)
       rt.dropBotLedgers?.(id)
       const noteCleanups = [rt.deleteSegmentNotes?.([...parts])]

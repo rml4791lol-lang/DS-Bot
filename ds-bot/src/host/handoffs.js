@@ -1400,6 +1400,23 @@ export function install(rt) {
     return waiting
   }
 
+  // The team reset drops every open and closed work; the whole-result files they named
+  // leave with the saved team that no longer names them.
+  function resetWorks() {
+    const results = []
+    for (const work of Object.values(works())) results.push(...(work.results ?? []))
+    for (const id of Object.keys(works())) {
+      const work = works()[id]
+      for (const result of work?.results ?? []) whole.delete(result.id)
+      delete works()[id]
+    }
+    for (const id of Object.keys(closedWorks())) delete closedWorks()[id]
+    for (const key of Object.keys(pairLoops())) delete pairLoops()[key]
+    state.workSeq = 0
+    const savedBefore = savedWrites
+    return save({ required: true }).then(() => dropResults(results, savedBefore))
+  }
+
   // What a Bot is doing, in one line for the Bots that work with it.
   function statusOf(botId) {
     const chat = rt.chatOf(botId)
@@ -1472,7 +1489,7 @@ export function install(rt) {
     settleSubWork, subWorkRun, nameSubWork, abandonWork, abandonedWork: takeAbandoned,
     resolveWork, closedWorkOf, workRefOf, workStateOf, markWorkWorked,
     askBackWork, answerWork, cancelWork, notifyParentCancelled, needInputWorksFor, openWorksBetween,
-    noteWorkCompleted, checkPairLoop, resetPairLoop, resetBotLoops, pausedWorksView,
+    noteWorkCompleted, checkPairLoop, resetPairLoop, resetBotLoops, pausedWorksView, resetWorks,
     workBinding: binding, noteWorkEvidence: noteEvidence, bindWorkAttempt: bindAttempt, finishWorkTurn: finishTurn,
     reconcileWorkEvidence: reconcileEvidence, reviewWorkAcceptance, setWorkAcceptance, rejectWorkAcceptance,
   })

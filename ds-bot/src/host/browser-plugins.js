@@ -330,8 +330,8 @@ export function install(rt) {
   // A deleted Bot leaves no browser state behind: close its session and drop the profile dir.
   if (typeof rt.deleteBot === 'function') {
     const originalDelete = rt.deleteBot.bind(rt)
-    rt.deleteBot = async (id) => {
-      const result = await originalDelete(id)
+    rt.deleteBot = async (id, options) => {
+      const result = await originalDelete(id, options)
       const activeHandle = rt.plugins?.getActiveMount?.('slot:browser')?.handle
       if (typeof activeHandle?.drop === 'function') {
         await activeHandle.drop(id).catch(() => {})
