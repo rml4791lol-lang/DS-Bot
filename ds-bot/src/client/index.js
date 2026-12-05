@@ -11,6 +11,7 @@ import { lookOf } from './mark.js'
 import { TeamSidebar, YouAvatar, AccountLauncher, FooterAccount, BrandMark, BrandName, BotReturn, SIDEBAR_CSS, RETURN_CSS, holdShellShortcuts } from './sidebar.js'
 import { ACCOUNT_MENU_CSS } from './account-menu.js'
 import { PhonePanel, PHONE_PANEL_CSS } from './phone-panel.js'
+import { WorkbenchPanel, MODULE_PAGE_IDS, modulePage, WORKBENCH_CSS } from './workbench.js'
 import { PlanPanel, PLAN_PANEL_CSS } from './plan-panel.js'
 import { installSettingsShell, SETTINGS_SHELL_CSS } from './settings-shell.js'
 import { frameLayout, readSidebar, writeSidebar, toggledPref, DSH_NARROW } from './frame-layout.js'
@@ -1472,6 +1473,7 @@ export function apply(ctx) {
     [SIDEBAR_CSS, 'sidebar'],
     [ACCOUNT_MENU_CSS, 'account-menu'],
     [PHONE_PANEL_CSS, 'phone-panel'],
+    [WORKBENCH_CSS, 'workbench'],
     [PLAN_PANEL_CSS, 'plan-panel'],
     [SECRET_CSS + CONNECTOR_CSS + CONNECTORS_PAGE_CSS + PROVIDERS_CSS, 'secrets'],
     [LEARNING_CSS, 'learning'],
@@ -1541,6 +1543,9 @@ export function apply(ctx) {
     // The phone and the plans are pages of the main area, as the column's foot and
     // the account menu open them.
     () => shadow('main', { key: 'phone', inject: face }, PhonePanel),
+    // The workbench and each module's page: fixed entries in the column, never new rows.
+    () => shadow('main', { key: 'workbench', inject: face }, WorkbenchPanel),
+    ...MODULE_PAGE_IDS.map(id => () => shadow('main', { key: `module:${id}`, inject: face }, modulePage(id))),
     () => shadow('main', { key: 'plan', inject: face }, PlanPanel),
     () => shadow('settings.trigger', { priority: BOT_PRIORITY }, YouAvatar),
     // The whale wins the seat over a shell account plugin's own launcher (the

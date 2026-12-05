@@ -250,15 +250,13 @@ Mandate 是这张工单带的权限范围，和 Ticket 同一条记录，不另�
 
 | 名称 | 类型 | 来源（文件和标识符） | 状态 |
 |---|---|---|---|
-| `id` | `string` | 原型 `docs/design/desktop-prototype/src/data.js` 的 `MODULES[].id` | 这次做（#97） |
-| `name` | `string` | 同上的 `name` | 这次做（#97） |
-| `what` | `string` | 同上的 `what` | 这次做（#97） |
-| `by` | `string[]` | 同上的 `by`（Bot id） | 这次做（#97） |
-| `on` | `boolean` | 同上的 `on` | 这次做（#97） |
-| `line` | `string` | 同上的 `line` | 这次做（#97） |
-| `plugin` | `string \| null` | 同上的 `plugin`；`null` 是还不能启用 | 这次做（#97） |
+| `id` | `string` | `MODULES[].id`（`ds-bot/src/host/modules.js`） | 这次做（#97） |
+| `plugin` | `string \| null` | `MODULES[].plugin`；`null` 是没有工具，不能启用 | 这次做（#97） |
+| `on` | `boolean` | `state.modules[id].on`；没有记录就是 `false` | 这次做（#97） |
+| `bots` | `{ id, name, avatar?, color? }[]` | `state.modules[id].bots` 里的 Bot id，用名册补全名字和头像；没有记录就是空 | 这次做（#97） |
+| `line` | `{ kind: 'sites', online: number } \| null` | 提供者从宿主已有的数据算；`null` 是现在没有话说 | 这次做（#97） |
 
-原型 `data.js` 的注释说 `page` 是卡片打开的页，但 `MODULES` 的元素没有 `page` 字段；本契约以实际字段 `on`、`plugin` 为准。模块页的「Bot 做了什么」和「设置记录」两组行（`[when, botId, text, ok]`、`[when, who, text, ok|null]`）只有原型演示数据（`docs/design/desktop-prototype/src/workbench.js`），没有真实来源，还没接。
+模块的显示文字不在宿主：名字、一句话和「它会有」列表由客户端按 id 查 `MODULE_TEXT`（`ds-bot/src/client/workbench.js`），英文是源，中文和其他语言在 `i18n.js` 与 `locales/`。`line` 的句子也由客户端按 `kind` 格式化，例如 `{n} sites online` / `{n} 个站在线`。原型 `data.js` 的 `name`、`what`、`by`、`line` 是演示数据，不是宿主字段；`page` 也不存在。模块页的「Bot 做了什么」和「设置记录」两组行（`[when, botId, text, ok]`、`[when, who, text, ok|null]`）只有原型演示数据（`docs/design/desktop-prototype/src/workbench.js`），没有真实来源，还没接。
 
 ## Workflow run（工作流运行）
 

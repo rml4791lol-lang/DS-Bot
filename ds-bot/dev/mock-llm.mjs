@@ -638,7 +638,9 @@ function decide(body) {
     return [text(filler(Number(card[1] ?? 4) * 1000, '卡片前')), tool('ask_user', { question: '接下来先做哪个？', options: ['写正文', '改标题', '先停'] })]
   }
   if (/团队|班底|team/i.test(userText) && tools.has('list_bots')) return [tool('list_bots', {})]
-  if (/想想|思考|think/i.test(userText)) {
+  // Only a message that opens with the word: a long prompt that embeds the repository's
+  // instructions also contains "thinking", and must not answer as if the user asked.
+  if (/^\s*(?:想想|思考|think)/i.test(userText)) {
     return [think('用户想让我认真想一下。先拆成三件事：目标、约束、下一步。'), text('想了一下，建议分三步走：先定目标，再看约束，最后定下一步。')]
   }
   return [text(`收到：${userText.slice(0, 60)}`), text('还有别的要我盯的吗？')]

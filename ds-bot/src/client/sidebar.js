@@ -130,8 +130,9 @@ const sameBotRow = (a, b) => a.bot === b.bot
   && a.compact === b.compact
   && a.grade === b.grade
   && a.note === b.note
+  && a.onPage === b.onPage
 
-export const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useBotCompletions, useSessionStatus, useSessionRetainInfo, useActivity, useWork, useComputer, wide, marked, compact = false, grade, note }) {
+export const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useBotCompletions, useSessionStatus, useSessionRetainInfo, useActivity, useWork, useComputer, wide, marked, compact = false, grade, note, onPage = false }) {
   const id = bot.id
   const part = currentPart(bot)
   const preview = useSessions(list => previewOf(list, part, roster.exchangeTurns[part]))
@@ -188,7 +189,7 @@ export const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, 
   const label = [bot.name, main ? t('Main Bot') : '', pinned ? t('Pinned') : '', running || away ? t('Working') : '', taskCounts.active > 0 ? t('{count} background tasks running', { count: taskCounts.active }) : '', waitsFor, waitLine || deferredWaitLine || '', unread ? t('Unread activity') : ''].filter(Boolean).join(', ')
   if (tile && wide) {
     return h('div', { className: 'bt-tile-wrap' }, h('button', {
-      type: 'button', className: 'bt-tile', 'aria-label': label, 'aria-current': active ? 'page' : undefined,
+      type: 'button', className: 'bt-tile', 'aria-label': label, 'aria-current': active && !onPage ? 'page' : undefined,
       'data-bot-id': id, title: waitLine || deferredWaitLine || preview || bot.name, onClick: () => actions.openSession(id), onContextMenu,
     },
     h(BotAvatar, { bot, size: 60, state, main: true }),
@@ -197,7 +198,7 @@ export const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, 
     h(SidebarTaskPill, { active: taskCounts.active, waitingApproval: taskCounts.waitingApproval, queued: taskCounts.queued, onClick: openTasks })))
   }
   return h('button', {
-    type: 'button', className: compact ? 'bt-row bt-row-compact' : 'bt-row', 'aria-label': label, 'aria-current': active ? 'page' : undefined,
+    type: 'button', className: compact ? 'bt-row bt-row-compact' : 'bt-row', 'aria-label': label, 'aria-current': active && !onPage ? 'page' : undefined,
     'data-bot-id': id, title: wide ? undefined : bot.name,
     onMouseEnter: wide ? nameIfCut : undefined, onClick: () => actions.openSession(id), onContextMenu,
   },
@@ -232,8 +233,9 @@ const sameRoomRow = (a, b) => a.room === b.room
   && a.useWork === b.useWork
   && a.useComputer === b.useComputer
   && a.roster.byId === b.roster.byId
+  && a.onPage === b.onPage
 
-const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useWork, useComputer, wide, marked }) {
+const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useWork, useComputer, wide, marked, onPage = false }) {
   const id = room.id
   // The group's own Session is a chain of parts; the row shows the current one.
   const sessionId = room.sessionId ?? id
@@ -252,7 +254,7 @@ const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useS
   const openTasks = () => { actions.openSession(id); actions.openTaskDeck?.(id) }
   const label = [room.name, pinned ? t('Pinned') : '', members.length > 0 ? t('Working') : '', taskCounts.active > 0 ? t('{count} background tasks running', { count: taskCounts.active }) : '', approval ? t('Waiting for your approval') : ''].filter(Boolean).join(', ')
   return h('button', {
-    type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': active ? 'page' : undefined,
+    type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': active && !onPage ? 'page' : undefined,
     'data-room-id': id, title: wide ? undefined : room.name,
     onMouseEnter: wide ? nameIfCut : undefined, onClick: () => actions.openSession(id),
     onContextMenu: (event) => { event.preventDefault(); actions.openMenu({ kind: 'room', id, x: event.clientX, y: event.clientY }) },
@@ -273,7 +275,7 @@ const agentSessionTitle = session => (session.title === '' ? t('New session') : 
 
 // One expanded DSH Agent Session row: title, relative stamp, rename field, and a
 // context menu for rename/archive.
-function AgentSessionRow({ session, agent, actions, renaming, index }) {
+function AgentSessionRow({ session, agent, actions, renaming, index, onPage = false }) {
   const input = useRef(null)
   useLayoutEffect(() => {
     if (!renaming) return
@@ -306,7 +308,7 @@ function AgentSessionRow({ session, agent, actions, renaming, index }) {
       }))
   }
   return h('button', {
-    type: 'button', className: 'bt-agent-sub-row', 'aria-current': session.active ? 'page' : undefined, style: { '--i': index },
+    type: 'button', className: 'bt-agent-sub-row', 'aria-current': session.active && !onPage ? 'page' : undefined, style: { '--i': index },
     onClick: () => actions.openAgentSession(session.id),
     onContextMenu: (event) => {
       event.preventDefault()
@@ -320,7 +322,7 @@ function AgentSessionRow({ session, agent, actions, renaming, index }) {
 
 // The DSH Agent row: a plain dsh Session list lives in the Bot workspace, so it
 // sits among the Bots with the harness's own whale mark.
-function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, marked }) {
+function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, marked, onPage = false }) {
   const info = useSessions(list => JSON.stringify(agent.sessions.map((id) => {
     const row = list.byId[id]
     return {
@@ -353,7 +355,7 @@ function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, 
   const open = active && wide
   return h('div', { className: 'bt-agent' },
     h('button', {
-      type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': active ? 'page' : undefined,
+      type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': active && !onPage ? 'page' : undefined,
       'data-agent-id': agent.id, title: wide ? undefined : 'DSH Agent',
       onClick: () => actions.openAgent(agent.id),
       onContextMenu: (event) => { event.preventDefault(); actions.openMenu({ kind: 'agent', id: agent.id, x: event.clientX, y: event.clientY }) },
@@ -371,7 +373,7 @@ function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, 
         h('button', { type: 'button', className: 'bt-agent-sub-row bt-agent-new', style: { '--i': 0 }, onClick: () => { void actions.newAgentSession(agent.id).catch(error => actions.reportError(error, 'agent-session')) } },
           h(PlusIcon), h('span', { className: 'bt-agent-sub-title' }, t('New session'))),
         sessions.map((session, index) => h(AgentSessionRow, {
-          key: session.id, session, agent, actions, index: index + 1,
+          key: session.id, session, agent, actions, index: index + 1, onPage,
           renaming: renaming === session.id,
         })))) : null)
 }
@@ -739,7 +741,7 @@ export function TeamSidebar(props) {
       newAgentSession: id => navigate(actions.newAgentSession, id),
     }
   }, [actions])
-  const rowProps = { roster, actions: rowActions, useSessions, useUi, useBotCompletions: props.useBotCompletions ?? useFalse, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, useComputer: props.useComputer, wide: wideContent }
+  const rowProps = { roster, actions: rowActions, useSessions, useUi, useBotCompletions: props.useBotCompletions ?? useFalse, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, useComputer: props.useComputer, wide: wideContent, onPage: activePanel !== null }
   // Typing while the sidebar has focus starts a search.
   const typeToSearch = (event) => {
     if (event.defaultPrevented || event.key.length !== 1 || event.key === ' ' || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return

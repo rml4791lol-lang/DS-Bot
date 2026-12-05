@@ -90,6 +90,9 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     openTeamOverview: () => { ui.set(state => ({ ...state, teamOverview: true, teamActivity: false, teamBoardOpen: false, details: null, view: 'details', renaming: false, tab: null, side: null, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, settings: null, memory: null })) },
     closeTeamOverview: () => { ui.set(state => (state.teamOverview ? { ...state, teamOverview: false } : state)) },
     teamOverviewInsights: fresh => call('team-overview-insights', { fresh: fresh === true }),
+    // The workbench's modules; a write answers the whole list again.
+    modules: () => call('modules'),
+    setModule: (id, patch) => call('module-set', { id, ...patch }),
     sites: () => call('sites'),
     siteSave: body => call('site-save', body),
     siteArchive: (id, archived = true) => call('site-archive', { id, archived }),
