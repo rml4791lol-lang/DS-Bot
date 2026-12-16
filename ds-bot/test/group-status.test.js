@@ -339,6 +339,23 @@ test('Bots cannot change permission modes and an invalid approval model leaves p
   assert.equal(host.rt.state.prefs.approvalModel, undefined)
 })
 
+test('a DSH step keeps its preamble when the tool call arrives in a later event, and reports its first work time', async (t) => {
+  const host = await start()
+  t.after(host.stop)
+  host.emit('a', 'turn/start', { turn: 1 })
+  host.emit('a', 'assistant/message', { message: { content: [{ type: 'text', text: 'I will read the schema first.' }] } })
+  host.emit('a', 'tool/call', { name: 'read', callId: 'c1', arguments: '{"file_path":"/work/schema.js"}' })
+  const state = (await host.call('state', {})).value
+  assert.equal(state.work.bots.a.said, 'I will read the schema first.')
+  assert.equal(state.work.bots.a.toolCount, 1)
+  assert.equal(typeof state.work.bots.a.firstToolAt, 'number')
+  assert.deepEqual(state.work.bots.a.trail.map(item => [item.tool, item.text, item.doneAt]), [['read', 'schema.js', undefined]])
+  assert.deepEqual(state.work.bots.a.kinds, { read: 1 })
+  host.emit('a', 'tool/result', { callId: 'c1' })
+  const done = (await host.call('state', {})).value.work.bots.a.trail[0]
+  assert.equal(typeof done.doneAt, 'number')
+})
+
 test('a local CLI member streams live work, keeps the round alive, frees it after the grace and counts its tools', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const host = await start()
@@ -363,6 +380,10 @@ test('a local CLI member streams live work, keeps the round alive, frees it afte
   let state = (await host.call('state', {})).value
   assert.equal(state.activity.b, 'searching')
   assert.deepEqual([state.work.bots.b.roomId, state.work.bots.b.tool, state.work.bots.b.note], ['r1', 'read', 'Read src/schema.js'])
+  assert.deepEqual(state.work.bots.b.trail.map(item => [item.tool, item.text]), [['read', 'Read src/schema.js']])
+  assert.deepEqual(state.work.bots.b.kinds, { read: 1 })
+  assert.equal(state.work.bots.b.toolCount, 1)
+  assert.equal(typeof state.work.bots.b.firstToolAt, 'number')
   assert.deepEqual(state.work.rooms.r1.map(item => [item.botId, item.tool, item.note]), [['b', 'read', 'Read src/schema.js']])
 
   t.mock.timers.tick(ROOM_WORK_GRACE_MS - 1)
@@ -374,6 +395,11 @@ test('a local CLI member streams live work, keeps the round alive, frees it afte
   assert.equal(state.activity.b, 'working')
   assert.deepEqual([state.work.bots.b.tool, state.work.bots.b.note], ['cli', 'Run npm test'])
   assert.equal(host.rt.liveOf('gb').toolCount, 2)
+  assert.equal(state.work.bots.b.toolCount, 2)
+  assert.deepEqual(state.work.bots.b.trail.map(item => item.text), ['Read src/schema.js', 'Run npm test'])
+  assert.deepEqual(state.work.bots.b.kinds, { read: 1, run: 1 })
+  assert.equal(typeof state.work.bots.b.trail[0].doneAt, 'number')
+  assert.equal(state.work.bots.b.trail[1].doneAt, undefined)
 
   t.mock.timers.tick(1)
   await settle(() => result() !== undefined)
@@ -385,6 +411,7 @@ test('a local CLI member streams live work, keeps the round alive, frees it afte
   state = (await host.call('state', {})).value
   assert.equal(state.activity.b, 'thinking')
   assert.equal(state.work.bots.b.tool, undefined)
+  assert.equal(typeof state.work.bots.b.trail[1].doneAt, 'number')
 
   host.emit('gb', 'assistant/message', { message: { content: [{ type: 'text', text: 'I checked src/schema.js.' }] } })
   host.emit('gb', 'turn/end', { turn: 1, reason: { kind: 'completed' } })

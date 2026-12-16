@@ -77,7 +77,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setBusy(true)
     try {
       const bot = await actions.createBot(createPayload({
-        name: finalName, look, image, model: chosen, effort: local ? undefined : effort, brief,
+        name: finalName, look, image: image ?? worn, model: chosen, effort: local ? undefined : effort, brief,
         role, methods: instructions, acceptance, output, workDir,
         skills: local ? undefined : skills, agentPreset: preset, ownLook, sectionId: start?.sectionId,
       }))

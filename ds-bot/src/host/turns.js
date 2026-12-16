@@ -684,11 +684,26 @@ export function install(rt) {
     else if (entry.turn !== undefined) setActivity(id, 'thinking')
   }
   const startCall = (id, entry, callId, name, args) => {
+    // A DSH assistant message may arrive as text alone, with the tool call in the
+    // next event. The text it said right before the call is still the step's own
+    // wording, so keep it for this call and drop it afterwards.
+    if (entry.step === undefined && typeof entry.lastText === 'string' && entry.lastText !== HANDOFF_ACK) {
+      entry.step = entry.lastText.replace(/\s+/g, ' ').trim().slice(0, 160) || undefined
+    }
+    entry.lastText = undefined
     if (typeof callId === 'string') (entry.calls ??= new Map()).set(callId, { name, args })
+    if (typeof callId === 'string') {
+      const counted = (entry.workCounted ??= new Set())
+      if (!counted.has(callId)) { counted.add(callId); countWorkKind(entry, name) }
+    } else {
+      countWorkKind(entry, name)
+    }
+    noteWorkTrail(entry, Date.now(), typeof callId === 'string' ? callId : undefined)
     showCall(id, entry)
   }
   const endCall = (id, entry, callId) => {
     entry.calls?.delete(callId)
+    markTrailDone(entry, callId, Date.now())
     showCall(id, entry)
   }
 
@@ -701,6 +716,7 @@ export function install(rt) {
     if (event.type === 'idle') {
       if (entry.localDoing !== undefined) {
         entry.localDoing = undefined
+        markLocalTrailDone(entry, Date.now())
         showCall(id, entry)
       }
       return
@@ -717,10 +733,13 @@ export function install(rt) {
     const doing = localActivityOf(text)
     if (doing === undefined) return
     entry.localDoing = doing
+    countWorkKind(entry, doing.tool, doing.note || doing.target || '')
+    noteWorkTrail(entry, Date.now())
     showCall(id, entry)
     if (event.type === 'activity' && event.failed !== true) {
       entry.toolCount = (entry.toolCount ?? 0) + 1
       entry.workToolCount = (entry.workToolCount ?? 0) + 1
+      entry.workToolAt ??= Date.now()
       const activeWork = rt.workOf?.(entry.info)
       if (activeWork !== undefined && rt.ownsWork?.(rt.selfOf(id), activeWork)) rt.markWorkWorked?.(activeWork)
       const taskWork = rt.taskBySession?.(id)?.task?.workId
@@ -922,6 +941,35 @@ export function install(rt) {
     return merged
   }
 
+  // The same categories DeepSeek Harness uses for its process groups: a count per
+  // kind, so the row can say "read 2 · search 1 · run 3" instead of one opaque total.
+  const workKind = (name, text = '') => {
+    if (name === 'cli') {
+      const verb = String(text).trim().split(/\s+/)[0]?.toLowerCase()
+      if (verb === 'read' || verb === 'open') return 'read'
+      if (verb === 'search' || verb === 'grep' || verb === 'find') return 'search'
+      if (verb === 'run' || verb === 'exec' || verb === 'bash') return 'run'
+      if (verb === 'edit' || verb === 'apply') return 'edit'
+      if (verb === 'write') return 'write'
+      if (verb === 'web' || verb === 'fetch') return 'web'
+      return 'tools'
+    }
+    if (name === 'read' || name === 'read_image') return 'read'
+    if (name === 'grep' || name === 'glob' || (name?.endsWith('_inspect') ?? false)) return 'search'
+    if (name === 'write') return 'write'
+    if (name === 'edit' || name === 'apply_patch') return 'edit'
+    if (['bash', 'pwsh', 'exec_command', 'write_stdin'].includes(name) || (name?.startsWith('terminal_') ?? false)) return 'run'
+    if (name === 'run_code') return 'code'
+    if (name === 'web_search' || name === 'web_fetch') return 'web'
+    if (name === 'subagent' || (name?.startsWith('subagent_') ?? false)) return 'agents'
+    return 'tools'
+  }
+  const countWorkKind = (entry, name, text = '') => {
+    const kind = workKind(name, text)
+    const kinds = (entry.workKinds ??= {})
+    kinds[kind] = (kinds[kind] ?? 0) + 1
+  }
+
   // What the newest running call does, in its own words: what the Bot said in the step
   // that made it, the call's description, or the file, search or site it works on.
   const doingOf = (entry) => {
@@ -940,6 +988,37 @@ export function install(rt) {
     return { tool: call.name, ...(said ? { said } : {}), ...(note ? { note: note.slice(0, 120) } : {}), ...(target ? { target: target.slice(0, 80) } : {}) }
   }
 
+  // The turn's recent actions, short enough to redraw every snapshot: a feed of
+  // what the Bot actually touched, not a second copy of the transcript.
+  const noteWorkTrail = (entry, at, callId) => {
+    const doing = doingOf(entry)
+    const text = String(doing.note || doing.target || doing.said || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+    if (text === '') return
+    const previous = entry.workTrail?.at(-1)
+    // A local CLI reports one activity at a time; the next line closes the last one.
+    if (callId === undefined && previous && previous.callId === undefined && previous.doneAt === undefined) previous.doneAt = at
+    const trail = (entry.workTrail ??= [])
+    trail.push({
+      id: callId ?? `local-${at}-${trail.length}`,
+      ...(callId === undefined ? {} : { callId }),
+      tool: doing.tool ?? 'cli',
+      text,
+      at,
+      ...(doing.target && doing.target !== text ? { target: doing.target.slice(0, 80) } : {}),
+    })
+    if (trail.length > 8) trail.splice(0, trail.length - 8)
+  }
+  const markTrailDone = (entry, callId, at) => {
+    if (callId === undefined) return
+    const item = entry.workTrail?.findLast?.(item => item.callId === callId)
+      ?? [...(entry.workTrail ?? [])].reverse().find(item => item.callId === callId)
+    if (item !== undefined) item.doneAt = at
+  }
+  const markLocalTrailDone = (entry, at) => {
+    const last = entry.workTrail?.at(-1)
+    if (last !== undefined && last.callId === undefined && last.doneAt === undefined) last.doneAt = at
+  }
+
   // Per Bot, the turn it is running and what it is doing; its own chat wins over a
   // group. A Bot writing its handoff note shows that.
   const workView = () => {
@@ -955,6 +1034,9 @@ export function install(rt) {
         ...(lastEventAt === undefined ? {} : { lastEventAt }),
         ...(possiblyStalled(lastEventAt) ? { possiblyStalled: true } : {}),
         ...doingOf(entry),
+        ...(entry.workTrail?.length ? { trail: entry.workTrail.slice(-6).map(({ callId, ...item }) => item) } : {}),
+        ...(entry.workKinds && Object.keys(entry.workKinds).length ? { kinds: entry.workKinds } : {}),
+        ...(entry.workToolCount > 0 ? { toolCount: entry.workToolCount, firstToolAt: entry.workToolAt ?? entry.since } : {}),
         ...(owner ? { roomId: owner.roomId } : {}),
       }
     }
@@ -1275,6 +1357,7 @@ export function install(rt) {
           if (USER_UI_TOOLS.has(name)) entry.uiToolCount = (entry.uiToolCount ?? 0) + 1
           if (isWorkTool(name)) {
             entry.workToolCount = (entry.workToolCount ?? 0) + 1
+            entry.workToolAt ??= event.time ?? Date.now()
             const activeWork = rt.workOf?.(entry.info)
             if (activeWork !== undefined && rt.ownsWork?.(rt.selfOf(id), activeWork)) rt.markWorkWorked?.(activeWork)
             const taskWork = rt.taskBySession?.(id)?.task?.workId
@@ -1296,6 +1379,7 @@ export function install(rt) {
         if (USER_UI_TOOLS.has(name)) entry.uiToolCount = (entry.uiToolCount ?? 0) + 1
         if (isWorkTool(name)) {
           entry.workToolCount = (entry.workToolCount ?? 0) + 1
+          entry.workToolAt ??= event.time ?? Date.now()
           const activeWork = rt.workOf?.(entry.info)
           if (activeWork !== undefined && rt.ownsWork?.(rt.selfOf(id), activeWork)) rt.markWorkWorked?.(activeWork)
           const taskWork = rt.taskBySession?.(id)?.task?.workId
@@ -1318,6 +1402,10 @@ export function install(rt) {
       case 'turn/start':
         setActivity(id, 'thinking')
         entry.turn = event.data.turn
+        entry.workTrail = []
+        entry.workKinds = undefined
+        entry.workCounted = undefined
+        entry.lastText = undefined
         // A message may be written before turn/start. Keep the source it
         // carried so a scheduled no-op is not mistaken for a user turn.
         entry.triggerKind = entry.pendingTriggerKind
@@ -1330,6 +1418,7 @@ export function install(rt) {
         entry.info = undefined
         entry.toolCount = 0
         entry.workToolCount = 0
+        entry.workToolAt = undefined
         entry.uiToolCount = 0
         entry.localDoing = undefined
         entry.usage = undefined
@@ -1372,6 +1461,10 @@ export function install(rt) {
           entry.later = carry.later
           entry.toolCount = carry.toolCount ?? 0
           entry.workToolCount = carry.workToolCount ?? 0
+          entry.workToolAt = carry.workToolAt
+          entry.workTrail = carry.workTrail ?? []
+          entry.workKinds = carry.workKinds
+          entry.workCounted = carry.workCounted
           entry.uiToolCount = carry.uiToolCount ?? 0
           entry.opened = true
           entry.carried = true
@@ -1664,7 +1757,7 @@ export function install(rt) {
         const steerCut = cut !== undefined && event.data?.reason?.kind === 'aborted'
           && event.data.reason.reason?.kind === 'hook' && event.data.reason.reason.reason === STEER_CUT
         if (steerCut) {
-          entry.carry = { info: entry.info, joined: entry.joined ?? [], later: entry.later ?? [], texts: entry.texts.slice(0, cut.texts), shown: entry.shown, answers: entry.answers, toolCount: entry.toolCount ?? 0, workToolCount: entry.workToolCount ?? 0, uiToolCount: entry.uiToolCount ?? 0 }
+          entry.carry = { info: entry.info, joined: entry.joined ?? [], later: entry.later ?? [], texts: entry.texts.slice(0, cut.texts), shown: entry.shown, answers: entry.answers, toolCount: entry.toolCount ?? 0, workToolCount: entry.workToolCount ?? 0, workToolAt: entry.workToolAt, workTrail: entry.workTrail ?? [], workKinds: entry.workKinds, workCounted: entry.workCounted, uiToolCount: entry.uiToolCount ?? 0 }
         }
         const info = entry.info
         const joined = entry.joined ?? []
@@ -1698,6 +1791,10 @@ export function install(rt) {
         entry.step = undefined
         entry.toolCount = 0
         entry.workToolCount = 0
+        entry.workToolAt = undefined
+        entry.workTrail = []
+        entry.workKinds = undefined
+        entry.workCounted = undefined
         entry.uiToolCount = 0
         entry.suppressedSubagent = false
         entry.switched = false

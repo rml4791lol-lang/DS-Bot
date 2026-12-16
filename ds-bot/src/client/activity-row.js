@@ -1,12 +1,12 @@
 import { createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BotMark, RoomAvatar } from './mark.js'
-import { Elapsed, Shimmer, PHRASES } from './cells.js'
+import { BotMark, RoomAvatar, toolState } from './mark.js'
+import { Elapsed, Shimmer, PHRASES, workPhrase } from './cells.js'
 import { MoveIcon } from './icons.js'
 import { noteClientError } from './diagnostics.js'
 import { reducedEffects, reducedMotion } from './motion.js'
 import { hostText, t } from './i18n.js'
-import { OrbMark, WorkStatus, statsOf, workMetricsOf, workOrbOf, workStatusOf } from './work-status.js'
+import { OrbMark, WorkStatus, liveSpeedOf, statsOf, workMetricsOf, workOrbOf, workStatusOf } from './work-status.js'
 
 // -------------------------------------------------------------------------
 // The activity row: the Bot's mark and a shimmering phrase at the transcript
@@ -153,6 +153,8 @@ function useRowEntrances(replacing) {
   }, [])
 }
 
+const STEP_PHRASE_HOLD_MS = 450
+
 export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useLive, useSession, useWork, actions }) {
   const roster = useRoster(value => value)
   const prefs = useRoster(value => value?.prefs) ?? {}
@@ -171,6 +173,20 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
   const pendingInput = useSession(snapshot => freshInputAt(snapshot?.pendingSubmissions, steeredAt))
   const bot = roster.byId[sessionId]
   const room = roster.roomsById[sessionId]
+  // What the host itself says the Bot is doing, which names a step in the model's
+  // own words even when the tool call happens inside a local CLI. Read as a stable
+  // string so each new note redraws the row.
+  const doingKey = useWork?.(work => {
+    const doing = bot === undefined ? undefined : work.bots?.[bot.id]
+    if (doing === undefined) return ''
+    return JSON.stringify({
+      tool: doing.tool, said: doing.said, note: doing.note, target: doing.target,
+      switching: doing.switching, folder: doing.folder, toolCount: doing.toolCount, firstToolAt: doing.firstToolAt,
+      kinds: doing.kinds,
+      trail: doing.trail,
+    })
+  }) ?? ''
+  const doing = useMemo(() => (doingKey === '' ? null : JSON.parse(doingKey)), [doingKey])
   // The one switch the row names: a working-folder move jumps the chat to a fresh
   // part while a turn is not running, so without it the conversation just empties.
   const moveAt = useWork?.((work) => {
@@ -189,7 +205,7 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
   const visible = moveAt !== 0 || rowVisible({ running, streaming, tools, relaying, bot, room })
   const tool = tools.at(-1)
   const statusMode = workStatusOf(prefs)
-  const fullStatus = statusMode === 'full' && bot !== undefined && room === undefined
+  const fullStatus = statusMode !== 'compact' && bot !== undefined && room === undefined
   const [toolCount, setToolCount] = useState(0)
   const seenTools = useRef(new Set())
   const firstToolAt = useRef(0)
@@ -217,15 +233,26 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
       return undefined
     }
     let live = true
-    const read = () => {
-      Promise.resolve(actions.runStats(bot.id, sessionId)).then(
-        values => { if (live) setStats(statsOf(values)) },
-        () => {},
-      )
+    let timer = 0
+    let previous = null
+    // Each figure is the difference between two reads: output tokens that arrived
+    // over the wall-clock interval (or the decode clock's newest step), so it moves
+    // step by step instead of settling on the session's running average.
+    const read = async () => {
+      let values
+      try { values = await actions.runStats(bot.id, sessionId) } catch { values = undefined }
+      if (!live) return
+      if (values !== undefined) {
+        const sample = { ...statsOf(values), at: Date.now() }
+        const speed = liveSpeedOf(sample, previous)
+        const next = { ...sample, speed }
+        previous = next
+        setStats(next)
+      }
+      timer = setTimeout(read, document.hidden ? 4000 : 1000)
     }
-    read()
-    const timer = setInterval(read, 6000)
-    return () => { live = false; clearInterval(timer) }
+    void read()
+    return () => { live = false; clearTimeout(timer) }
   }, [running, fullStatus, bot?.id, sessionId])
 
   const inputRef = useRef(0)
@@ -234,12 +261,16 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
   const inputAt = Math.max(inputRef.current, pendingInput)
   inputRef.current = inputAt
   const clockAt = moveAt !== 0 ? moveAt : Math.max(turnAt ?? runAt.current, inputAt)
+  const doingPhrase = doing !== null && (doing.said || doing.note || doing.target) ? workPhrase(doing) : ''
+  const doingState = doing?.tool !== undefined ? toolState(doing.tool) : 'working'
   const want = !visible ? null
     : moveAt !== 0 ? { key: 'move', label: t('Switching working folder'), state: 'thinking' }
       : inputAt > (tool?.at ?? 0)
         ? { key: `input:${inputAt}`, pool: PHRASES.thinking, state: 'thinking' }
-        : tool ? { key: tool.label ? `tool:${tool.label}` : 'working', label: tool.label, pool: PHRASES.working, state: tool.state ?? 'working' }
-          : { key: 'thinking', pool: PHRASES.thinking, state: 'thinking' }
+        : doingPhrase !== ''
+          ? { key: `doing:${doing.tool ?? ''}:${doingPhrase}`, label: doingPhrase, state: doingState, hold: STEP_PHRASE_HOLD_MS }
+          : tool ? { key: tool.label ? `tool:${tool.label}` : 'working', label: tool.label, pool: PHRASES.working, state: tool.state ?? 'working' }
+            : { key: 'thinking', pool: PHRASES.thinking, state: 'thinking' }
   const [shown, setShown] = useState(null)
   const wantKey = want?.key ?? null
   const markState = useRef('thinking')
@@ -247,7 +278,7 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
   useEffect(() => {
     if (wantKey === null || shown?.key === wantKey) return undefined
     const make = () => setShown({ key: wantKey, text: want.label ?? drawPhrase(want.pool), at: Date.now() })
-    const wait = shown ? shown.at + PHRASE_HOLD_MS - Date.now() : 0
+    const wait = shown ? shown.at + (want.hold ?? PHRASE_HOLD_MS) - Date.now() : 0
     if (wait <= 0) { make(); return undefined }
     const timer = setTimeout(make, wait)
     return () => clearTimeout(timer)
@@ -295,7 +326,7 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
         actions.reportError?.(new Error(hostText(error?.message ?? String(error))), 'move-to-background')
       })
   }
-  return createPortal(h('div', { className: 'bt-typing', 'data-work': fullStatus ? 'full' : undefined, 'data-exiting': phase === 'out' ? '' : undefined },
+  return createPortal(h('div', { className: 'bt-typing', 'data-work': fullStatus ? statusMode : undefined, 'data-exiting': phase === 'out' ? '' : undefined },
     h('span', { className: 'bt-typing-mark', 'aria-hidden': true },
       bot
         ? (fullStatus && workOrbOf(prefs)
@@ -309,10 +340,12 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
           prefs,
           phrase: { key: `${shown.key}:${shown.at}`, text: shown.text },
           startAt: clockAt,
-          toolCount,
-          firstToolAt: firstToolAt.current,
+          toolCount: Math.max(toolCount, Number(doing?.toolCount ?? 0)),
+          firstToolAt: firstToolAt.current || Number(doing?.firstToolAt ?? 0),
           stats,
           metrics: workMetricsOf(prefs),
+          trail: statusMode === 'feed' ? doing?.trail : null,
+          kinds: doing?.kinds,
         })
       : h('span', { className: 'bt-typing-text', 'aria-hidden': true },
           h('span', { key: `${shown.key}:${shown.at}`, className: 'bt-typing-label' }, h(Shimmer, null, `${shown.text}…`)),

@@ -1,0 +1,53 @@
+# Anbot pay proxy — standalone compose file, side by side with docker-compose.yml.
+# It does not modify or depend on the ds-bot service.
+#
+#   docker compose -f docker-compose.pay.yml up -d --build
+#
+# Fill NEWAPI_BASE / PUBLIC_BASE / SESSION_SECRET in the environment below
+# (or in a local .env file referenced by your shell). Do not commit secrets.
+
+services:
+  anbot-pay:
+    image: anbot-pay:local
+    build:
+      context: ./pay
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NEWAPI_BASE: "${NEWAPI_BASE:-https://relay.an520.fun}"
+      PUBLIC_BASE: "${PUBLIC_BASE:-https://pay.example.com}"
+      SESSION_SECRET: "${SESSION_SECRET:?set SESSION_SECRET in the environment or .env}"
+      STORE_DIR: "/data"
+      PORT: "8090"
+      UPSTREAM_TIMEOUT_MS: "${UPSTREAM_TIMEOUT_MS:-15000}"
+      ORDER_TTL_MS: "${ORDER_TTL_MS:-900000}"
+      SESSION_TTL_MS: "${SESSION_TTL_MS:-604800000}"
+      GATEWAY_FETCH_MAX_BYTES: "${GATEWAY_FETCH_MAX_BYTES:-262144}"
+      RECONCILE_THROTTLE_MS: "${RECONCILE_THROTTLE_MS:-5000}"
+      PAY_PROVIDER: "${PAY_PROVIDER:-wechat_native}"
+      NEWAPI_ADMIN_TOKEN: "${NEWAPI_ADMIN_TOKEN:-}"
+      GRANT_PATH: "${GRANT_PATH:-admin}"
+      GRANT_RETRY_MAX: "${GRANT_RETRY_MAX:-5}"
+      GRANT_MANUAL_RETRY_MAX: "${GRANT_MANUAL_RETRY_MAX:-10}"
+      GRANT_REDEMPTION_QUOTA: "${GRANT_REDEMPTION_QUOTA:-0}"
+      ORDER_QUERY_INTERVAL_MS: "${ORDER_QUERY_INTERVAL_MS:-60000}"
+      # WeChat Pay v3 credentials; supply via the environment or a local .env.
+      WECHAT_PAY_ENABLED: "${WECHAT_PAY_ENABLED:-true}"
+      WECHAT_PAY_MOCK: "${WECHAT_PAY_MOCK:-false}"
+      WECHAT_PAY_APP_ID: "${WECHAT_PAY_APP_ID:-}"
+      WECHAT_PAY_MCH_ID: "${WECHAT_PAY_MCH_ID:-}"
+      WECHAT_PAY_API_V3_KEY: "${WECHAT_PAY_API_V3_KEY:-}"
+      WECHAT_PAY_SERIAL_NO: "${WECHAT_PAY_SERIAL_NO:-}"
+      WECHAT_PAY_PRIVATE_KEY: "${WECHAT_PAY_PRIVATE_KEY:-}"
+      WECHAT_PAY_PRIVATE_KEY_PATH: "${WECHAT_PAY_PRIVATE_KEY_PATH:-}"
+      WECHAT_PAY_PLATFORM_PUBLIC_KEY: "${WECHAT_PAY_PLATFORM_PUBLIC_KEY:-}"
+      WECHAT_PAY_PLATFORM_PUBLIC_KEY_FILE: "${WECHAT_PAY_PLATFORM_PUBLIC_KEY_FILE:-}"
+      WECHAT_PAY_PLATFORM_PUBLIC_KEY_PATH: "${WECHAT_PAY_PLATFORM_PUBLIC_KEY_PATH:-}"
+      WECHAT_PAY_BASE_URL: "${WECHAT_PAY_BASE_URL:-}"
+      WECHAT_PAY_NOTIFY_URL: "${WECHAT_PAY_NOTIFY_URL:-}"
+    volumes:
+      - ./pay/data:/data
+    ports:
+      - "127.0.0.1:8090:8090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

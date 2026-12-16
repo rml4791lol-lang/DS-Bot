@@ -250,6 +250,8 @@ export function install(rt) {
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   const READS = new Set(['secret-store', 'secret-unlock', 'state', 'team-overview-insights', 'sites', 'models', 'efforts', 'providers', 'provider-models', 'earlier', 'chat', 'agent-chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'diagnostics', 'diagnostics-log', 'diagnostics-clear', 'update-check', 'update-install', 'dsh-update-install', 'repo-stars', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'agent-presets', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'api-audit', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail', 'team-activity', 'task-detail', 'bot-workflow', 'bot-spec', 'bot-worktree', 'bot-worktree-checkpoint-memory', 'bot-runtime'])
   READS.add('chatgpt')
+  READS.add('anbot/status')
+  READS.add('anbot/plans')
 
   const teamActivitySnapshot = (now = Date.now()) => {
     const since = now - 7 * 24 * 60 * 60 * 1000
@@ -418,6 +420,32 @@ export function install(rt) {
       if (approvalModel) state.prefs.approvalModel = approvalModel
       else delete state.prefs.approvalModel
     }
+    if (body.anbot !== undefined) {
+      if (body.anbot === null) delete state.prefs.anbot
+      else if (typeof body.anbot !== 'object' || Array.isArray(body.anbot)) throw invalid('Anbot settings must be an object')
+      else {
+        const anbot = { ...state.prefs.anbot }
+        if (Object.hasOwn(body.anbot, 'proxyBase')) {
+          const raw = typeof body.anbot.proxyBase === 'string' ? body.anbot.proxyBase.trim() : ''
+          if (raw === '') delete anbot.proxyBase
+          else {
+            let url
+            try { url = new URL(raw) } catch { throw invalid('Enter the proxy address as an http or https address') }
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') throw invalid('Enter the proxy address as an http or https address')
+            anbot.proxyBase = url.href.replace(/\/+$/, '')
+          }
+        }
+        if (Object.hasOwn(body.anbot, 'viewMode')) {
+          if (!['user', 'developer'].includes(body.anbot.viewMode)) throw invalid('Choose the user or developer view')
+          anbot.viewMode = body.anbot.viewMode
+        }
+        if (Object.hasOwn(body.anbot, 'hideCommercial')) {
+          if (typeof body.anbot.hideCommercial !== 'boolean') throw invalid('Hide commercial information must be true or false')
+          anbot.hideCommercial = body.anbot.hideCommercial
+        }
+        state.prefs.anbot = anbot
+      }
+    }
     await rt.save()
     if (body.defaultBotModel !== undefined) await rt.syncRoomSessions?.()
   }
@@ -496,6 +524,24 @@ export function install(rt) {
           return ok(await rt.chatgptSignOut())
         case 'chatgpt-models':
           return ok(await rt.chatgptModels())
+        case 'anbot/status':
+          return ok(await rt.anbotStatus())
+        case 'anbot/register':
+          return ok(await rt.anbotRegister(body))
+        case 'anbot/sign-in':
+          return ok(await rt.anbotSignIn(body))
+        case 'anbot/sign-out':
+          return ok(await rt.anbotSignOut())
+        case 'anbot/plans':
+          return ok(await rt.anbotPlans())
+        case 'anbot/order':
+          return ok(await rt.anbotOrder(body))
+        case 'anbot/order-status':
+          return ok(await rt.anbotOrderStatus(body))
+        case 'anbot/order-cancel':
+          return ok(await rt.anbotOrderCancel(body))
+        case 'anbot/connect-provider':
+          return ok(await rt.anbotConnectProvider())
         case 'provider-key':
           if (body.value === null) await rt.clearProviderKey(String(body.provider ?? ''))
           else await rt.setProviderKey(String(body.provider ?? ''), body.value)

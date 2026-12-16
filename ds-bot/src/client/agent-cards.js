@@ -2,7 +2,7 @@
 // form and the Runs on card of a Bot's settings. Changing it starts a new part of every
 // conversation of the Bot, so it asks first.
 import { createElement as h, useEffect, useState } from 'react'
-import { agentAvatar, isLocalRoute, routeOf } from './agent-routes.js'
+import { agentLogo, isLocalRoute, routeOf } from './agent-routes.js'
 import { AgentBadge } from './agent-badge.js'
 import { call } from './api.js'
 import { avatarAfter, runModeNotes, startModel } from './bot-draft.js'
@@ -35,7 +35,7 @@ export const shortVersion = (version) => {
 }
 
 export function AgentLogo({ route, name = '', size = 28, className = 'bt-cli-logo' }) {
-  const logo = agentAvatar(route)?.image
+  const logo = agentLogo(route)?.image
   if (logo) return h('img', { className, src: logo, width: size, height: size, alt: '' })
   return h('span', { className: `${className} bt-cli-mono`, style: { width: size, height: size }, 'aria-hidden': true },
     (name.trim() || '?').slice(0, 2).toUpperCase())

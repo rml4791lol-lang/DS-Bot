@@ -17,6 +17,7 @@ const { outputFiles } = await build({
     contents: [
       "export { findHost, releaseHost, rowVisible, freshInputAt } from './src/client/activity-row.js'",
       "export { clientErrors } from './src/client/diagnostics.js'",
+      "export { liveSpeedOf, statsOf, workStatusOf, WorkTimeline, kindLine } from './src/client/work-status.js'",
     ].join('\n'),
     resolveDir: PLUGIN,
   },
@@ -43,7 +44,7 @@ runInNewContext(outputFiles[0].text, {
   cancelAnimationFrame: id => clearTimeout(id),
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
-const { findHost, releaseHost, rowVisible, freshInputAt, clientErrors } = module.exports
+const { findHost, releaseHost, rowVisible, freshInputAt, clientErrors, liveSpeedOf, statsOf, workStatusOf, WorkTimeline, kindLine } = module.exports
 
 // The shell renders its running status inside the flow, before the pending steering
 // rows, so hosting the row there puts it above an interjection's echo until the echo
@@ -176,4 +177,56 @@ test('fresh input ignores queued sends and takes the newest of the rest', () => 
   assert.equal(freshInputAt([{ placement: 'queued', time: 300 }], undefined), 0)
   assert.equal(freshInputAt(undefined, 400), 400)
   assert.equal(freshInputAt([], undefined), 0)
+})
+
+// The status figures: the token count is cumulative, but its speed is the pace of
+// the step that just arrived, so it moves instead of settling on the session average.
+test('statsOf reads the decode clock and cumulative tokens, and liveSpeedOf uses only the last step', () => {
+  const first = statsOf({
+    sessionStats: { decodeMs: 1000, decodeTokens: 100 },
+    tokenUsage: { uncachedInputTokens: 700, cacheReadTokens: 200, cacheWriteTokens: 0, outputTokens: 100 },
+  })
+  assert.equal(first.speed, 100)
+  assert.equal(first.tokens, 1000)
+  assert.equal(first.decodeTokens, 100)
+  assert.equal(first.decodeMs, 1000)
+
+  const second = statsOf({
+    sessionStats: { decodeMs: 2000, decodeTokens: 220 },
+    tokenUsage: { uncachedInputTokens: 1400, cacheReadTokens: 400, outputTokens: 220 },
+  })
+  const live = liveSpeedOf(second, { ...first, speed: 100 })
+  assert.equal(live, 120)
+
+  // No new decode sample: the last step's pace holds, it does not fall back to the
+  // cumulative 330/2 = 165 tok/s.
+  const same = statsOf({ sessionStats: { decodeMs: 2000, decodeTokens: 220 }, tokenUsage: { outputTokens: 220 } })
+  assert.equal(liveSpeedOf(same, { ...second, speed: 120 }), 120)
+  assert.equal(liveSpeedOf(null, { speed: 120 }), 120)
+  assert.equal(liveSpeedOf(first, null), 100)
+
+  // Once a sample has its read time, the live figure is output tokens per wall
+  // second, so it moves every poll even before DSH's decode clock catches up.
+  const at1000 = { ...first, at: 1000, outputTokens: 100 }
+  const at2000 = { ...second, at: 2000, outputTokens: 250 }
+  assert.equal(liveSpeedOf(at2000, at1000), 150)
+})
+
+test('feed is a work status choice, and its trail is a timeline of completed and live steps', () => {
+  assert.equal(workStatusOf({ workStatus: 'feed' }), 'feed')
+  assert.equal(workStatusOf({ workStatus: 'compact' }), 'compact')
+  assert.equal(workStatusOf({}), 'full')
+  assert.equal(kindLine({ run: 3, read: 2, search: 1 }), 'Files read 2 · Searches 1 · Commands run 3')
+  const details = WorkTimeline({ trail: [
+    { id: 'a', tool: 'read', text: 'Read schema.js', at: 1000, doneAt: 1200 },
+    { id: 'b', tool: 'cli', text: 'Run npm test', at: 1300 },
+  ] })
+  assert.equal(details.type, 'details')
+  assert.equal(details.props.className, 'bt-work-log')
+  assert.equal(details.props.open, true)
+  const timeline = details.props.children[1]
+  assert.equal(timeline.props.steps.length, 2)
+  assert.deepEqual(timeline.props.steps.map(step => step.status), ['complete', 'running'])
+  assert.equal(timeline.props.steps[0].description, 'read')
+  assert.equal(timeline.props.activeStepId, 'b')
 })

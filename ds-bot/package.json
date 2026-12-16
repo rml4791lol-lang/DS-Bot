@@ -83,6 +83,7 @@
   "devDependencies": {
     "@firexcore/agent-orbs": "^0.3.0",
     "@xmldom/xmldom": "0.9.12",
+    "agent-native": "^0.4.0",
     "esbuild": "0.28.2",
     "qrcode-generator": "2.0.4",
     "react": "19.3.1",

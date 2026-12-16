@@ -1,8 +1,10 @@
 // Local-agent routes and their badge marks, kept free of React so plain modules
-// (the create-Bot payload, tests) can use them. An agent shows its own logo
-// (agent-logos.js); the monogram is for agents without one.
+// (the create-Bot payload, tests) can use them. A card shows the agent's own logo
+// (agent-logos.js); a Bot that runs on it wears the vendor's character art when
+// there is one, and the logo is only the fallback face.
 import { INKS } from './inks.js'
 import { AGENT_LOGOS } from './agent-logos.js'
+import { AGENT_PORTRAITS } from './marks/agent-portraits.js'
 
 // Local-agent routes carry this prefix ('local-codex-cli'); the maps below are
 // keyed by the CLI's own name. Custom agents ('local-acp-*') share the 'AC' mark.
@@ -41,6 +43,9 @@ const CUSTOM = ['AC', 'rose']
 
 export const logoOf = engine => (cliOf(engine) === undefined ? undefined : AGENT_LOGOS[cliOf(engine)])
 
+// The vendor's character art for a local CLI, when the first picker had one.
+export const portraitOf = engine => (cliOf(engine) === undefined ? undefined : AGENT_PORTRAITS[cliOf(engine)])
+
 export const badgeOf = (engine) => {
   if (typeof engine !== 'string') return undefined
   if (engine.startsWith(CUSTOM_PREFIX)) return CUSTOM
@@ -61,8 +66,9 @@ export function modelsFor(models, ref) {
     : list.filter(model => !isLocalRoute(model.ref))
 }
 
-// A badge-style avatar image for a new abot: the monogram large on its ink.
-export function agentAvatar(engine) {
+// The CLI's own mark as an image, for a card that names the agent: its official
+// logo when it has one, otherwise the monogram large on its ink.
+export function agentLogo(engine) {
   const logo = logoOf(engine)
   if (logo?.kind === 'image') return { image: logo.src }
   const badge = badgeOf(engine)
@@ -73,4 +79,11 @@ export function agentAvatar(engine) {
     : `<rect width="64" height="64" rx="16" fill="${INKS[ink][0]}"/><text x="32" y="41" text-anchor="middle" font-size="26" font-weight="700" fill="${INKS.black[1]}" font-family="system-ui,sans-serif">${glyph}</text>`
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${mark}</svg>`
   return { image: `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}` }
+}
+
+// The face a new Bot gets by default: the vendor's character art for a local CLI,
+// the official mark otherwise. `agentLogo` stays what the agent's card shows.
+export function agentAvatar(engine) {
+  const portrait = portraitOf(engine)
+  return portrait === undefined ? agentLogo(engine) : { image: portrait.image }
 }

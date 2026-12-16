@@ -9,7 +9,8 @@ import { createRuntime } from '../index.js'
 import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { AcpEngine } from '../src/host/local-agents/acp.js'
 import { probeSignIn } from '../src/host/local-agents/discover.js'
-import { agentAvatar, badgeOf, isLocalRoute, modelsFor } from '../src/client/agent-routes.js'
+import { agentAvatar, agentLogo, badgeOf, isLocalRoute, modelsFor, portraitOf } from '../src/client/agent-routes.js'
+import { AGENT_PORTRAITS } from '../src/client/marks/agent-portraits.js'
 import { avatarAfter, createPayload, runModeNotes, startModel } from '../src/client/bot-draft.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -280,8 +281,8 @@ test('creating a local-agent Bot accepts only the selected engine’s exact SVG 
   const payload = createPayload({ name: 'Local', look: { shape: 'whale' }, model: CLI })
   assert.match(payload.avatar.image, /^data:image\/svg\+xml;base64,/)
   for (const avatar of [
-    agentAvatar('local-claude-code'),
     { ...payload.avatar, image: payload.avatar.image + 'AAAA' },
+    { ...payload.avatar, image: 'data:image/svg+xml;base64,AAAA' },
   ]) {
     const refused = await env.call('create-bot', { ...payload, avatar })
     assert.equal(refused.ok, false)
@@ -302,6 +303,15 @@ test('creating a local-agent Bot accepts only the selected engine’s exact SVG 
   const copy = await env.call('duplicate-bot', { id: created.value.id })
   assert.equal(copy.ok, true)
   assert.deepEqual(copy.value.avatar, avatar)
+})
+
+test('a Bot created on Codex persists the GPT portrait as its avatar', async (t) => {
+  const env = await start(t)
+  const payload = createPayload({ name: 'Codex worker', look: { shape: 'whale', color: 'blue' }, image: null, model: 'local-codex-cli/default' })
+  assert.match(payload.avatar.image, /^data:image\/webp;base64,/)
+  const created = await env.call('create-bot', payload)
+  assert.equal(created.ok, true)
+  assert.equal(env.state().bots[created.value.id].avatar.image, AGENT_PORTRAITS['codex-cli'].image)
 })
 
 test('switching to another CLI applies the new engine’s exact badge and model together', async (t) => {
@@ -812,10 +822,17 @@ test('the form never starts on a local agent', () => {
   assert.equal(startModel({ models: CATALOG.filter(model => model.provider !== 'ds') }), '')
 })
 
-test('a new local Bot wears its CLI\'s logo only when it has no look of its own', () => {
+test('a new local Bot wears its CLI\'s character art only when it has no look of its own', () => {
   const look = { shape: 'whale', color: 'blue' }
   const worn = createPayload({ name: 'A', look, image: null, model: 'local-codex-cli/gpt' })
-  assert.equal(worn.avatar.image, agentAvatar('local-codex-cli').image)
+  assert.match(worn.avatar.image, /^data:image\/webp;base64,/)
+  assert.equal(worn.avatar.image, AGENT_PORTRAITS['codex-cli'].image)
+  assert.notEqual(worn.avatar.image, agentLogo('local-codex-cli').image)
+  assert.equal(portraitOf('local-codex-cli').label, 'GPT')
+  assert.equal(portraitOf('local-kimi-cli').label, 'Kimi')
+  assert.equal(portraitOf('local-claude-code').label, 'Claude')
+  assert.equal(portraitOf('local-cursor-cli'), undefined)
+  assert.equal(agentAvatar('local-cursor-cli').image, agentLogo('local-cursor-cli').image)
   const own = createPayload({ name: 'B', look, image: null, model: 'local-codex-cli/gpt', ownLook: true })
   assert.equal(own.avatar.image, undefined)
   const photo = createPayload({ name: 'C', look, image: 'data:image/png;base64,AA', model: 'local-codex-cli/gpt' })
@@ -823,7 +840,7 @@ test('a new local Bot wears its CLI\'s logo only when it has no look of its own'
   assert.equal(createPayload({ name: 'D', look, image: null, model: 'ds/flash' }).avatar.image, undefined)
 })
 
-test('a Bot wearing its old CLI\'s logo changes it along; its own picture stays', () => {
+test('a Bot wearing its old CLI\'s portrait changes it along; its own picture stays', () => {
   const logo = agentAvatar('local-codex-cli').image
   const wearing = { engine: 'local-codex-cli', avatar: { shape: 'whale', image: logo } }
   assert.deepEqual(avatarAfter(wearing, 'ds/flash'), { avatar: { shape: 'whale' } })
