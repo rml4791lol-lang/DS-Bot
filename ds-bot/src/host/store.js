@@ -13,7 +13,7 @@ import { isActiveTask } from './threads.js'
 import { AMBIGUOUS_OLD_ROUTES, legacyRoute } from './local-agents/engines.js'
 import { sameSpec, validateSpec } from './bot-contract.js'
 import { BOT_CATEGORIES } from '../shared/left-column.js'
-import { PROPOSALS_MAX, PROPOSAL_STATES } from './proposals.js'
+import { PROPOSALS_BYTES_MAX, PROPOSALS_MAX, PROPOSAL_STATES } from './proposals.js'
 import { normalizePlan } from './plan.js'
 
 // A table read that sees only the keys the table holds itself. Ids that come from
@@ -590,6 +590,7 @@ export function install(rt) {
         const valid = record !== null && typeof record === 'object' && !Array.isArray(record)
           && record.id === id && PROPOSAL_STATES.includes(record.state)
           && typeof record.name === 'string' && record.name.trim() !== ''
+          && typeof record.leadId === 'string' && record.leadId !== ''
           && Number.isFinite(record.createdAt)
         if (valid) kept.push([id, record])
         else migrated = true
@@ -597,7 +598,14 @@ export function install(rt) {
       const ordered = kept.sort((a, b) => a[1].createdAt - b[1].createdAt)
       const over = ordered.length > PROPOSALS_MAX ? ordered.length - PROPOSALS_MAX : 0
       if (over > 0) migrated = true
-      state.proposals = Object.fromEntries(ordered.slice(over))
+      let index = ordered.slice(over)
+      let bytes = JSON.stringify(Object.fromEntries(index)).length
+      while (bytes > PROPOSALS_BYTES_MAX && index.length > 1) {
+        index = index.slice(1)
+        bytes = JSON.stringify(Object.fromEntries(index)).length
+        migrated = true
+      }
+      state.proposals = Object.fromEntries(index)
     }
     // LEGACY: v0.3.2 kept closed dock views here, pinning them above the composer.
     if ('closedViews' in state) {

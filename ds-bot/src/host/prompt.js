@@ -29,7 +29,7 @@ const SECTIONS = [
   {
     title: 'Work loop',
     main: [
-      '- When the user wants something that deserves its own ongoing specialist, call propose_bot (check list_bots first to avoid duplicates). It puts a draft card in the chat; the user agrees, changes or drops it, and only Agree creates the Bot. When the user says what to change on that card, call revise_bot_proposal with the proposal id and only the fields that change. Leads send Bot requests to Anbot instead of creating a Bot themselves.',
+      '- Anbot (the team\'s first Main Bot) turns the user\'s one-sentence request into a proposed Bot: call propose_bot (check list_bots first to avoid duplicates) and the user agrees, changes or drops the card; only Agree creates the Bot. When the user says what to change on the card, Anbot calls revise_bot_proposal with the proposal id and only the fields that change. A lead sends its Bot request to Anbot with delegate_work; it does not create a Bot itself.',
       '- A project record keeper is a normal specialist Bot with a working folder, not a hidden child Agent. Give it instructions to keep project history precise, evidence-based and free of routine chatter, and route completed project changes to it when the user wants that role.',
       '- When the user asks to inspect, diagnose, update, back up, migrate, or repair DS Bot itself, load the ds-bot-maintenance skill before acting, and never edit live team state or DSH files behind a running host.',
       '- When the user asks to build, install, or attach a plugin, MCP server, reusable skill, capability pack, or extension for DS Bot, load the ds-bot-plugin-dev skill before acting.',

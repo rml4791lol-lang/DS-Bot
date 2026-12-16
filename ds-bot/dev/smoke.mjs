@@ -556,6 +556,7 @@ await step('uninstalling the failed MCP clears its runtime status', () => send(c
 })
 
 await step('Chief runs a background task forked from its own chat and receives the report', async () => {
+  const fgBefore = chief().sessionId ?? chief().id
   await send(chief().id, '调用 task_start {"title":"后台冒烟","brief":"检查上下文并回报"}')
   const deadline = Date.now() + 25_000
   let task
@@ -567,25 +568,27 @@ await step('Chief runs a background task forked from its own chat and receives t
     await sleep(300)
   }
   await settle()
+  const fgAfter = chief().sessionId ?? chief().id
   const page = task === undefined ? null : await api('bot-task-read', { botId: chief().id, taskId: task.id })
   const swapBlocked = task === undefined ? false : await api('bot-open-part', { botId: chief().id, sessionId: task.sessionId }).then(() => false, () => true)
-  return { task, page, swapBlocked }
-}, ({ task, page, swapBlocked }, calls) => {
+  return { task, page, swapBlocked, switched: fgAfter !== fgBefore }
+}, ({ task, page, swapBlocked, switched }, calls) => {
   const outputs = calls.flatMap(call => call.out ?? []).filter(block => block.type === 'text').map(block => block.text)
   const taskLine = outputs.find(line => line.includes('后台任务已完成，共继承'))
   const inherited = Number(/共继承 (\d+) 条消息/.exec(taskLine ?? '')?.[1] ?? 0)
   const fgReport = outputs.find(line => line.includes('已收到后台任务汇报'))
-  // A part that just switched hands the fork its handoff note plus the brief: three
-  // messages. The larger Main Bot prompt moves the part boundary, so the floor is that
-  // handoff, not the five messages a longer part has. The part page and the blocked
-  // swap still prove the fork.
+  // Measured on this branch: a chat that stays in its part hands the fork its full
+  // conversation (7 messages); a part that switches during the step hands only its
+  // handoff note plus the brief (3). Do not lower the floor for the unswitched case:
+  // an unconditional 3 would accept a fork that lost the conversation.
+  const floor = switched ? 3 : 6
   return expect(
     task?.status === 'completed'
-      && inherited >= 3
+      && inherited >= floor
       && fgReport !== undefined
       && page?.sessionId === task.sessionId
       && swapBlocked === true,
-    `task=${JSON.stringify(task)} inherited=${inherited} fgReport=${fgReport} page=${page?.sessionId} swapBlocked=${swapBlocked}`,
+    `task=${JSON.stringify(task)} inherited=${inherited} floor=${floor} switched=${switched} fgReport=${fgReport} page=${page?.sessionId} swapBlocked=${swapBlocked}`,
   )
 })
 
@@ -769,13 +772,20 @@ await step('the user stops a running workflow: the chat stayed free and a stoppe
   if (!approval) return { approval }
   await api('approval-answer', { id: approval.id, choice: 'allow' })
   const running = await runUntil(run => run.name === 'smoke-long' && run.agents >= 3)
+  const chatSession = chief().sessionId
+  if (chatSession === undefined) throw new Error('Chief has no chat Session id, so its chat request cannot be told from a child call')
   const callsBefore = mockLog().length
   await send(chief().id, '想想')
+  // The mock writes a request to its log when it arrives, before it answers. Wait for
+  // Chief's own chat request, not for the reply text: a workflow child names its own
+  // Session, and its prompt embeds the workspace instructions, whose word "thinking"
+  // makes the mock answer 想了一下 too. The old text match passed on child noise and
+  // raced the run's next member (see docs/dev/smoke.md).
   const chatDeadline = Date.now() + 15_000
-  let replied = false
-  while (Date.now() < chatDeadline && !replied) {
-    replied = mockLog().slice(callsBefore).some(call => (call.out ?? []).some(block => block.type === 'text' && block.text.startsWith('想了一下')))
-    if (!replied) await sleep(200)
+  let replied
+  while (Date.now() < chatDeadline && replied === undefined) {
+    replied = mockLog().slice(callsBefore).find(call => call.session === chatSession && String(call.last).includes('想想'))
+    if (replied === undefined) await sleep(200)
   }
   const during = running === undefined ? undefined : (await chiefRuns()).find(run => run.id === running.id)
   // Stopping the chat's own turn leaves the run to its job: a turn that is going is cut,
@@ -793,11 +803,11 @@ await step('the user stops a running workflow: the chat stayed free and a stoppe
   const stopped = running === undefined ? null : await api('workflow-run-cancel', { runId: running.id }).catch(error => ({ error: error.message }))
   const settled = running === undefined ? undefined : await runUntil(run => run.id === running.id && run.status !== 'running')
   const again = settled === undefined ? '' : await api('workflow-run-cancel', { runId: settled.id }).then(() => '', error => error.message)
-  return { running, replied, during, turnStopped, kept, cut: (keptView?.phases ?? []).flatMap(phase => phase.members).filter(member => member.state === 'cancelled' || member.state === 'failed').length, stopped, settled, again, view: settled ? await runViewOf(settled) : null }
-}, ({ running, replied, during, turnStopped, kept, cut, stopped, settled, again, view }) => {
+  return { running, replied: replied === undefined ? undefined : { session: replied.session, last: replied.last }, chatSession, during, turnStopped, kept, cut: (keptView?.phases ?? []).flatMap(phase => phase.members).filter(member => member.state === 'cancelled' || member.state === 'failed').length, stopped, settled, again, view: settled ? await runViewOf(settled) : null }
+}, ({ running, replied, chatSession, during, turnStopped, kept, cut, stopped, settled, again, view }) => {
   const members = view?.phases[0].members ?? []
   return expect(running?.status === 'running', `the long run was not going: ${JSON.stringify(running)}`)
-    ?? expect(replied && during?.status === 'running' && during.agents > running.agents, 'the chat did not answer while the workflow was still going')
+    ?? expect(replied !== undefined && during?.status === 'running', `the chat did not answer while the workflow was still going: waited for Session ${JSON.stringify(chatSession)}, matched ${JSON.stringify(replied)}, run ${JSON.stringify(during?.status)}`)
     ?? expect(turnStopped === true, `stopping the chat's turn answered ${JSON.stringify(turnStopped)}`)
     ?? expect(kept?.status === 'running' && kept.agents >= during.agents + 2, `the run did not go on after the chat's turn was stopped: ${JSON.stringify(kept)}`)
     ?? expect(cut === 0, `stopping the chat's turn cut ${cut} subagents of the workflow`)

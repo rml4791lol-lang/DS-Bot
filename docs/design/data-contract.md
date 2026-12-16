@@ -60,7 +60,7 @@
 | `does` | `string` | `propose_bot` 的 `does`；写进新 Bot 的 `spec.domain` 和 `instructions` | 这次做（#98） |
 | `not` | `string` | `propose_bot` 的 `not`；写进 `spec.notResponsible` | 这次做（#98） |
 | `leadId` | `string` | `propose_bot` 的 `lead_id`（主 Bot id）；同意后是新 Bot 的 `managers[0]` | 这次做（#98） |
-| `model` | `string?` | `propose_bot` 的 `model`，已按模型目录解析 | 这次做（#98） |
+| `model` | `string?` | `propose_bot` 的 `model`，已按模型目录解析；没给时取负责人的模型（负责人跑本地 agent 时不取，留给用户定） | 这次做（#98） |
 | `skills` | `{ name, purpose }[]` | `propose_bot` 的 `skills`，最多 5 个 | 这次做（#98） |
 | `done` | `string` | `propose_bot` 的 `done`；写进 `spec.dod` | 这次做（#98） |
 | `why` | `string` | `propose_bot` 的 `why` | 这次做（#98） |

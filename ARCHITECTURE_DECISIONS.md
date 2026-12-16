@@ -361,13 +361,14 @@ Status values: **Accepted**, **Superseded**, **Proposed**. Every accepted decisi
 - **Status:** Accepted — a default the build commander chose on 2026-12-05 under the owner's authorization; the owner may adjust it
 - **Context:** Design §12.4 says users do not create Bots themselves and leads do not create directly; every Bot goes through Anbot's draft card. The name library and the non-technical job templates do not exist yet, and §12.6 leaves the cap on a lead's professional Bots open. The confirmed prototype (`docs/design/desktop-prototype/src/propose.js`) fixes the card's fields but not the storage.
 - **Decision:**
-  - A user or a lead never creates a Bot directly. A sentence to Anbot becomes `state.proposals[id]` through `propose_bot`; only the user's Agree (`proposal-agree`) runs the existing `createBot`, with Anbot as `createdBy` and `managers: [leadId]`. A lead asks Anbot for the Bot through the team's message path; Anbot runs `create_bot` only for itself.
+  - The product flow is a proposal card: a sentence to Anbot becomes `state.proposals[id]` through `propose_bot`; only the user's Agree (`proposal-agree`) runs the existing `createBot`, with Anbot as `createdBy` and `managers: [leadId]`. A lead asks Anbot for the Bot through the team's message path.
+  - Transition: until the interface half of #98 merges, the old create form and its `create-bot` channel, and `create_bot` for Anbot, stay in place. After the interface half lands, the owner decides whether to retire either path; `AGENTS.md` is not changed by this record.
   - No name library is invented. A name the user gave in the sentence wins; otherwise Anbot takes an existing preset or default name. The job contract comes from `spec`'s seven fields as the model can fill them; the card's `does` / `not` / `done` become `domain` / `notResponsible` / `dod`.
   - A lead may have any number of professional Bots on duty at once; the only count is Anbot's direct cap from §10.2 (three, research and thinking only).
   - "New" (`isNew`) is derived from facts, not stored: a Bot created from a proposal (`createdVia: 'proposal'`) with no Goal task yet.
 - **Consequences:**
   - A Bot created from a proposal records `createdVia: 'proposal'`; `state.proposals` keeps at most 200 records, newest first.
   - The two new tools (`propose_bot`, `revise_bot_proposal`) are Anbot-only and in the `team-admin` pack; other Bots are refused with the path to Anbot.
-  - `create_bot` still exists for Anbot and the user channel, so existing internal paths keep working; a lead's call now returns the request-Anbot refusal.
+  - The old direct paths keep working during the transition: `create-bot` on the user channel and `create_bot` for Anbot; a lead's `create_bot` call returns the request-Anbot refusal. The owner decides after the interface half whether they stay.
   - The first two work orders (`firstTasks`) are dispatched through the existing hand-off path at Agree; they are not Goal tasks, so the Bot stays `isNew` until a Goal assigns it one.
 - **Reopen condition:** The owner changes §12.4, supplies a name library or non-technical templates, or the proposal card proves too slow for ordinary team work.

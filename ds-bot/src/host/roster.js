@@ -264,7 +264,8 @@ export function install(rt) {
     if (actorId === API_ACTOR) options = { ...options, createdBy: 'api:external', main: false }
     // A lead requests a Bot from Anbot; it does not create one itself (#98, design §12.4).
     if (actorId !== undefined && actorId !== API_ACTOR && rt.isMain(actorId) && actorId !== state.mainBotIds[0]) {
-      throw new Error('A lead does not create Bots directly. Send the need to Anbot with message_bot; Anbot proposes the Bot and the user agrees on the card.')
+      const anbotName = rt.botOf(state.mainBotIds[0])?.name ?? 'Anbot'
+      throw new Error(`A lead does not create Bots directly. Send the need to ${anbotName} with delegate_work; ${anbotName} proposes the Bot and the user agrees on the card.`)
     }
     const cleanName = String(options.name ?? '').trim().slice(0, 40)
     const problem = nameProblem(cleanName)

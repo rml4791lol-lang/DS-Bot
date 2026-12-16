@@ -24,6 +24,9 @@ const SKILLS_PARAM = {
 }
 
 export const PROPOSALS_MAX = 200
+// Records are small but can carry a full job contract; keep the index bounded in bytes
+// as well as count so state.json does not grow without limit.
+export const PROPOSALS_BYTES_MAX = 2 * 1024 * 1024
 export const PROPOSAL_STATES = Object.freeze(['proposed', 'created', 'dropped'])
 export const PROPOSAL_TEXT_MAX = 2000
 export const PROPOSAL_TASK_TEXT_MAX = 1000
@@ -133,8 +136,9 @@ export function install(rt) {
   const ownProposal = id => rt.own(state.proposals, id)
   const proposals = () => (state.proposals ??= {})
 
-  // The name a proposal may take: a Bot the team still has (archived Bots free their name).
-  const nameTaken = (name, exceptId) => Object.values(state.bots ?? {}).some(bot => bot?.archived !== true && bot?.id !== exceptId && bot?.name === name)
+  // The name a proposal may take. An archived Bot keeps its record and its name in
+  // `state.bots`, the same way `botNameTaken` / `findBot` see it, so it still counts.
+  const nameTaken = (name, exceptId) => Object.values(state.bots ?? {}).some(bot => bot?.id !== exceptId && bot?.name === name)
 
   const leadById = (ref) => {
     const raw = String(ref ?? '').trim()
@@ -222,9 +226,17 @@ export function install(rt) {
 
   const prune = () => {
     const entries = Object.entries(proposals())
-    if (entries.length <= PROPOSALS_MAX) return
+    if (entries.length === 0) return
     entries.sort((a, b) => (a[1]?.createdAt ?? 0) - (b[1]?.createdAt ?? 0))
-    for (const [id] of entries.slice(0, entries.length - PROPOSALS_MAX)) delete state.proposals[id]
+    const cut = Math.max(0, entries.length - PROPOSALS_MAX)
+    for (const [id] of entries.slice(0, cut)) delete state.proposals[id]
+    let kept = entries.slice(cut)
+    let bytes = JSON.stringify(Object.fromEntries(kept)).length
+    while (bytes > PROPOSALS_BYTES_MAX && kept.length > 1) {
+      const [id] = kept.shift()
+      delete state.proposals[id]
+      bytes = JSON.stringify(Object.fromEntries(kept)).length
+    }
   }
 
   const publicRecord = record => ({ ...record, ...(Array.isArray(record.skills) ? { skills: record.skills.map(skill => ({ ...skill })) } : {}) })
@@ -239,6 +251,13 @@ export function install(rt) {
     candidate.from = String(said ?? '').slice(0, PROPOSAL_TEXT_MAX)
     candidate.createdAt = Date.now()
     candidate.updatedAt = candidate.createdAt
+    // Design §12.3: the model follows the lead unless the user names one. A local
+    // agent is still the user's choice alone, so only a model-engine draft inherits.
+    if (candidate.engine !== 'local' && candidate.model === undefined) {
+      const lead = rt.botOf(candidate.leadId)
+      const leadModel = lead?.model ?? lead?.appliedModel
+      if (leadModel !== undefined && rt.isLocalAgentRef?.(leadModel) !== true) candidate.model = leadModel
+    }
     await checkCandidate(candidate)
     candidate.id = `proposal-${randomUUID()}`
     proposals()[candidate.id] = candidate
@@ -252,6 +271,7 @@ export function install(rt) {
     const record = ownProposal(id)
     if (record === undefined) throw refusal('No proposal has that id; it may be older than the kept index. Propose the Bot again from the user\'s sentence.')
     if (record.state !== 'proposed') throw refusal(`Proposal ${id} is ${record.state}; only a proposed one can change.`)
+    if (agreeing.has(id)) throw refusal(`Agree is creating ${record.name} right now; wait for it to finish.`)
     if (record.by !== undefined && record.by !== self) throw refusal(`Proposal ${id} was submitted by another Anbot; it is theirs to revise.`)
     const patch = await baseFrom(args, { partial: true })
     const next = { ...record, ...patch }
@@ -263,12 +283,18 @@ export function install(rt) {
     next.createdAt = record.createdAt
     next.sessionId = record.sessionId
     await checkCandidate(next)
+    // The card shows a person and skill names, not the stored ids or JSON.
+    const shown = (field, value) => {
+      if (field === 'leadId') return rt.botOf(value)?.name ?? display(value)
+      if (field === 'skills') return Array.isArray(value) && value.length > 0 ? value.map(skill => skill.name).join(', ') : '—'
+      return display(value)
+    }
     const changes = []
     for (const field of Object.keys(CHANGE_FIELD)) {
       const before = field === 'ask' ? record.ask : record[field]
       const after = field === 'ask' ? next.ask : next[field]
       if (same(before, after)) continue
-      changes.push({ field: CHANGE_FIELD[field], from: display(before), to: display(after) })
+      changes.push({ field: CHANGE_FIELD[field], from: shown(field, before), to: shown(field, after) })
     }
     record.name = next.name
     record.does = next.does
@@ -339,11 +365,16 @@ export function install(rt) {
     // The first two work orders go to the new Bot from Anbot, on the existing hand-off path.
     for (const task of Array.isArray(record.firstTasks) ? record.firstTasks : []) {
       const text = `${task.task}\n\nDone when: ${task.done}\nEvidence: ${task.evidence}`
+      const exchangeId = randomUUID()
       try {
-        const exchangeId = randomUUID()
         const opened = await rt.openWork(exchangeId, { from: creator, to: bot.id, goal: text, acceptance: `${task.done}\nEvidence: ${task.evidence}` })
         await rt.deliver({ fromId: creator, toId: bot.id, text, role: 'request', exchangeId, ...(opened?.ref === undefined ? {} : { workRef: opened.ref }) })
       } catch (error) {
+        // The work was opened but its request never reached the Bot: do not leave it
+        // open forever with nothing to answer.
+        if (error?.delivered === false) {
+          await rt.dropWork?.(exchangeId).catch(dropError => rt.warn?.('ds-bot: first task of %s not withdrawn: %s', bot.name, dropError?.message ?? dropError))
+        }
         rt.warn?.('ds-bot: first task for %s was not sent: %s', bot.name, error?.message ?? error)
       }
     }
@@ -360,6 +391,7 @@ export function install(rt) {
     await rt.load()
     const record = ownProposal(id)
     if (record === undefined) throw Object.assign(new Error('Unknown proposal'), { code: 'bot/not-found' })
+    if (agreeing.has(id)) throw Object.assign(new Error(`Agree is creating ${record.name} right now; wait for it to finish.`), { code: 'bot/stale' })
     if (record.state === 'created') throw Object.assign(new Error(`Proposal ${id} already became ${rt.botOf(record.botId)?.name ?? 'a Bot'}; it cannot be dropped.`), { code: 'bot/stale' })
     if (record.state !== 'dropped') {
       record.state = 'dropped'
@@ -387,7 +419,7 @@ export function install(rt) {
       name: { type: 'string', required: true, description: `Display name, at most ${PROPOSAL_NAME_MAX} characters; the user's name when given, else an existing preset or default` },
       does: { type: 'string', required: true, description: 'What this Bot is responsible for' },
       not: { type: 'string', required: true, description: 'What it does not do, and who does it instead' },
-      lead_id: { type: 'string', required: true, description: 'Main Bot id that owns it, from list_bots; Anbot\'s id only for a direct Bot' },
+      lead_id: { type: 'string', required: true, description: 'Main Bot id or name that owns it, from list_bots; Anbot\'s id or name only for a direct Bot' },
       model: { type: 'string', description: 'Model ref from list_bot_models, or a local agent ref when engine is local' },
       skills: { ...SKILLS_PARAM, description: 'At most 5 skills, each as { name, purpose }' },
       done: { type: 'string', required: true, description: 'What counts as done for the job' },

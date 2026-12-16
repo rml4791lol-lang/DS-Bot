@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { removeHome } from './tmp-home.mjs'
-import { isNewBot } from '../src/host/proposals.js'
+import { isNewBot, PROPOSALS_BYTES_MAX } from '../src/host/proposals.js'
 
 const bot = (id, name, extra = {}) => ({ id, name, role: name, sessionId: id, instructions: '', createdAt: 1, ...extra })
 
@@ -166,15 +166,20 @@ test('at the Anbot-direct cap a proposal is refused and says who can take it', a
 test('revise records what changed on the proposal and changes nothing else', async (t) => {
   const { tool, call, state, stop } = start()
   t.after(stop)
-  await tool('propose_bot', draft())
+  await tool('propose_bot', draft({ skills: [{ name: 'research-notes', purpose: 'Take notes while researching' }] }))
   const before = Object.values(state().proposals)[0]
-  assert.match(await tool('revise_bot_proposal', { id: before.id, name: 'Eagle', lead_id: 'leadB' }), /^Revised proposal/)
+  assert.match(await tool('revise_bot_proposal', { id: before.id, name: 'Eagle', lead_id: 'leadB', skills: [{ name: 'beta-check', purpose: 'Check the draft before it ships' }] }), /^Revised proposal/)
   const record = state().proposals[before.id]
   assert.equal(record.name, 'Eagle')
   assert.equal(record.leadId, 'leadB')
-  assert.deepEqual(record.changes.map(change => change.field), ['Name', 'Lead'])
+  assert.deepEqual(record.changes.map(change => change.field), ['Name', 'Lead', 'Skills'])
   assert.equal(record.changes[0].from, 'Scout')
   assert.equal(record.changes[0].to, 'Eagle')
+  // The card shows people and skill names, not ids and JSON.
+  assert.equal(record.changes.find(change => change.field === 'Lead').from, 'Lead A')
+  assert.equal(record.changes.find(change => change.field === 'Lead').to, 'Lead B')
+  assert.equal(record.changes.find(change => change.field === 'Skills').from, 'research-notes')
+  assert.equal(record.changes.find(change => change.field === 'Skills').to, 'beta-check')
   assert.equal(record.state, 'proposed')
   // Nothing changed is reported as nothing.
   assert.match(await tool('revise_bot_proposal', { id: record.id }), /^Revised proposal .*Nothing changed\./)
@@ -244,6 +249,7 @@ test('drop ends a proposal and agree on it creates nothing', async (t) => {
   assert.equal(state().proposals[id].state, 'dropped')
   const agree = await call('proposal-agree', { id })
   assert.equal(agree.ok, false)
+  assert.equal(agree.error.code, 'bot/stale')
   assert.equal(Object.values(state().bots).some(entry => entry.name === 'Scout'), false)
 })
 
@@ -270,6 +276,80 @@ test('a local agent is refused until the user can choose it in ask', async (t) =
   assert.deepEqual(state().proposals, {})
 })
 
+test('a professional Bot is not a lead', async (t) => {
+  const { tool, state, stop } = start()
+  t.after(stop)
+  assert.match(await tool('propose_bot', draft({ lead_id: 'writer' })), /^Not proposed: No Main Bot is called "writer"/)
+  assert.match(await tool('propose_bot', draft({ lead_id: 'Writer' })), /^Not proposed: No Main Bot is called "Writer"/)
+  assert.deepEqual(state().proposals, {})
+})
+
+test('a draft keeps at most five skills', async (t) => {
+  const { tool, state, stop } = start()
+  t.after(stop)
+  const skills = [1, 2, 3, 4, 5, 6].map(index => ({ name: `skill-${index}`, purpose: `Use skill ${index}` }))
+  await tool('propose_bot', draft({ skills }))
+  assert.equal(Object.values(state().proposals)[0].skills.length, 5)
+})
+
+test('first_tasks must be exactly two', async (t) => {
+  const { tool, state, stop } = start()
+  t.after(stop)
+  for (const first_tasks of [[draft().first_tasks[0]], [...draft().first_tasks, draft().first_tasks[0]]]) {
+    assert.match(await tool('propose_bot', draft({ first_tasks })), /^Not proposed: first_tasks must be exactly two work orders/)
+  }
+  assert.deepEqual(state().proposals, {})
+})
+
+test('an archived Bot keeps its name against a new draft', async (t) => {
+  const team = { ...TEAM, bots: { ...TEAM.bots, old: bot('old', 'Old Name', { archived: true }) } }
+  const { tool, state, stop } = start(team)
+  t.after(stop)
+  assert.match(await tool('propose_bot', draft({ name: 'Old Name' })), /^Not proposed: A Bot named Old Name is already on the team\./)
+  assert.deepEqual(state().proposals, {})
+})
+
+test('a draft with no model takes its lead\'s model', async (t) => {
+  const team = { ...TEAM, bots: { ...TEAM.bots, leadA: bot('leadA', 'Lead A', { model: 'deepseek/v4' }) } }
+  const { tool, state, stop } = start(team)
+  t.after(stop)
+  await tool('propose_bot', draft())
+  assert.equal(Object.values(state().proposals)[0].model, 'deepseek/v4')
+})
+
+test('unknown and dropped proposals answer with their own codes', async (t) => {
+  const { tool, call, state, stop } = start()
+  t.after(stop)
+  const missingAgree = await call('proposal-agree', { id: 'proposal-nope' })
+  const missingDrop = await call('proposal-drop', { id: 'proposal-nope' })
+  assert.equal(missingAgree.ok, false)
+  assert.equal(missingAgree.error.code, 'bot/not-found')
+  assert.equal(missingDrop.ok, false)
+  assert.equal(missingDrop.error.code, 'bot/not-found')
+  await tool('propose_bot', draft())
+  const id = Object.values(state().proposals)[0].id
+  await call('proposal-drop', { id })
+  const stale = await call('proposal-agree', { id })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.error.code, 'bot/stale')
+})
+
+test('drop and revise are refused while Agree creates the Bot', async (t) => {
+  const { tool, call, state, rt, stop } = start()
+  t.after(stop)
+  await tool('propose_bot', draft())
+  const id = Object.values(state().proposals)[0].id
+  const pending = rt.agreeProposal(id)
+  const drop = await rt.dropProposal(id).then(() => undefined, error => error)
+  assert.match(drop?.message ?? '', /Agree is creating Scout right now/)
+  assert.match(await tool('revise_bot_proposal', { id, name: 'Other' }), /^Not revised: Agree is creating Scout right now/)
+  const record = await pending
+  assert.equal(record.state, 'created')
+  assert.equal(state().proposals[id].state, 'created')
+  assert.equal(state().proposals[id].name, 'Scout')
+  assert.equal((await call('proposal-drop', { id })).ok, false)
+})
+
 test('the proposal index keeps the newest 200', async (t) => {
   const team = { ...TEAM, proposals: {} }
   for (let index = 1; index <= 200; index += 1) {
@@ -288,9 +368,40 @@ test('the proposal index keeps the newest 200', async (t) => {
 })
 
 test('isNew is true only for a proposal Bot without a Goal task', () => {
-  const bots = { fresh: { id: 'fresh', createdVia: 'proposal' }, old: { id: 'old' } }
+  const bots = { fresh: { id: 'fresh', createdVia: 'proposal' }, old: { id: 'old' }, lead: { id: 'lead', main: true } }
   assert.equal(isNewBot({ bots, rooms: {} }, 'fresh'), true)
   assert.equal(isNewBot({ bots, rooms: {} }, 'old'), false)
   assert.equal(isNewBot({ bots, rooms: { r: { goal: { stages: [{ tasks: [{ botId: 'fresh' }] }] } } } }, 'fresh'), false)
   assert.equal(isNewBot({ bots, rooms: { r: { pastGoals: [{ stages: [{ tasks: [{ botId: 'fresh' }] }] }] } } }, 'fresh'), false)
+  // A lead keeps its own Goals on its own roster entry.
+  assert.equal(isNewBot({ bots: { ...bots, lead: { id: 'lead', goals: [{ stages: [{ tasks: [{ botId: 'fresh' }] }] }] } }, rooms: {} }, 'fresh'), false)
+})
+
+test('the store drops malformed proposal records and records without a lead', async (t) => {
+  const team = {
+    ...TEAM,
+    proposals: {
+      bad: 'not a record',
+      nolead: { id: 'nolead', state: 'proposed', name: 'No Lead', createdAt: 2, changes: [], firstTasks: [] },
+      good: { id: 'good', state: 'proposed', name: 'Good', leadId: 'leadA', createdAt: 3, changes: [], firstTasks: [] },
+    },
+  }
+  const { state, rt, stop } = start(team)
+  t.after(stop)
+  await rt.load()
+  assert.deepEqual(Object.keys(state().proposals).sort(), ['good'])
+})
+
+test('the proposal index also keeps a byte ceiling', async (t) => {
+  const team = {
+    ...TEAM,
+    proposals: {
+      big: { id: 'big', state: 'dropped', name: 'Big', leadId: 'leadA', createdAt: 1, changes: [], firstTasks: [], why: 'x'.repeat(PROPOSALS_BYTES_MAX + 1000) },
+      small: { id: 'small', state: 'proposed', name: 'Small', leadId: 'leadA', createdAt: 2, changes: [], firstTasks: [] },
+    },
+  }
+  const { state, rt, stop } = start(team)
+  t.after(stop)
+  await rt.load()
+  assert.deepEqual(Object.keys(state().proposals), ['small'])
 })

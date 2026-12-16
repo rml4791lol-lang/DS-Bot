@@ -378,7 +378,7 @@ test('a lead cannot create a Bot directly; the user and Anbot still name its who
   // A lead requests the Bot from Anbot; it creates nothing, for itself or another lead.
   assert.match(
     await tool('create_bot', { name: 'Other Lead', role: 'New', instructions: 'Work.', managers: ['leadB'], category: 'research' }, 'leadA'),
-    /^Leads do not create Bots directly\./,
+    /^Leads do not create Bots directly\. Send the need to Anbot with delegate_work/,
   )
   assert.equal(Object.values(state().bots).some(entry => entry.name === 'Other Lead'), false)
   assert.equal(created(), before)
@@ -393,7 +393,7 @@ test('the user and Anbot create an unassigned Bot; a lead creates nothing', asyn
   const { tool, call, state, rt, stop } = start(NO_DIRECT)
   t.after(stop)
   assert.equal(directCountOf(rt.state), 0)
-  assert.match(await tool('create_bot', { name: 'Lead Own', role: 'New', instructions: 'Work.' }, 'leadA'), /^Leads do not create Bots directly\./)
+  assert.match(await tool('create_bot', { name: 'Lead Own', role: 'New', instructions: 'Work.' }, 'leadA'), /^Leads do not create Bots directly\. Send the need to Anbot with delegate_work/)
   assert.equal(Object.values(state().bots).some(entry => entry.name === 'Lead Own'), false)
   assert.equal(directCountOf(rt.state), 0)
   const user = await call('create-bot', { name: 'User Plain', role: 'New', instructions: 'Work.' })
@@ -409,7 +409,7 @@ test('at the Anbot-direct cap a lead still creates nothing', async (t) => {
   const { tool, state, rt, stop } = start(DIRECT_AT_CAP)
   t.after(stop)
   assert.equal(directCountOf(rt.state), 3)
-  assert.match(await tool('create_bot', { name: 'Lead Own At Cap', role: 'New', instructions: 'Work.' }, 'leadA'), /^Leads do not create Bots directly\./)
+  assert.match(await tool('create_bot', { name: 'Lead Own At Cap', role: 'New', instructions: 'Work.' }, 'leadA'), /^Leads do not create Bots directly\. Send the need to Anbot with delegate_work/)
   assert.equal(Object.values(state().bots).some(entry => entry.name === 'Lead Own At Cap'), false)
   assert.equal(directCountOf(rt.state), 3)
 })

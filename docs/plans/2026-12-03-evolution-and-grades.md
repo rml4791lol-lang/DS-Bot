@@ -577,7 +577,7 @@ dex.subscribe(cb: (change: { kind: 'entry' | 'offer' | 'evolved' | 'quote'; id: 
 - 要用本地 agent（Claude Code、Codex 这类）：只有用户能在 DSH 模型和本地 agent 之间移动。
 - 要建新的负责人。
 - 要花钱或用外部账号。
-- 实现落定（#98）：草案由 `propose_bot` 提交、存在 `state.proposals[id]`，卡从记录读；改由 `revise_bot_proposal`，同意 / 算了是通道 `proposal-agree` / `proposal-drop`。宿主查得动的是名字重复、`lead_id` 必须是现有主 Bot、直属的上限和分类，以及本地 agent 必须放进 `ask`；新的工作文件夹只能放在 `ask` 的 `value` 里由用户同意；花钱或用外部账号靠工具说明要求模型放进 `ask`，宿主无法核实；建新负责人要单独提。
+- 实现落定（#98）：草案由 `propose_bot` 提交、存在 `state.proposals[id]`，卡从记录读；改由 `revise_bot_proposal`，同意 / 算了是通道 `proposal-agree` / `proposal-drop`。宿主查得动的是名字重复、`lead_id` 必须是现有主 Bot、直属的上限和分类，以及本地 agent 必须放进 `ask`；`model` 没给时取负责人的模型（负责人跑本地 agent 时不取，留给用户定）；新的工作文件夹只能放在 `ask` 的 `value` 里由用户同意；花钱或用外部账号靠工具说明要求模型放进 `ask`，宿主无法核实；建新负责人要单独提。
 
 **12.6 还没定的**
 
