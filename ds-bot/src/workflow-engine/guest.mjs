@@ -686,24 +686,38 @@ var WorkflowExecution = class {
 	limits;
 	observer;
 	children;
-	/** 1-based count of `agent()` calls started (the `agentsStarted` result field). */
-	started = 0;
+	/** Shared by hole fills: `agent()` calls from a fill count toward the run's cap. */
+	state;
 	activeSlots = 0;
 	slotWaiters = [];
 	currentPhase;
 	context;
 	compiled;
-	constructor(meta, body, args, limits, observer, children) {
+	fill;
+	capabilities;
+	holes;
+	hostHole;
+	usedHoles = /* @__PURE__ */ new Set();
+	/** Depth of fan-out callbacks; hole() is refused while one runs. */
+	fanout = 0;
+	constructor(meta, body, args, limits, observer, children, options = {}) {
 		this.limits = limits;
 		this.observer = observer;
 		this.children = children;
+		this.meta = meta;
+		this.args = args;
+		this.state = options.state ?? { started: 0 };
+		this.fill = options.fill === true;
+		this.capabilities = options.capabilities ?? {};
+		this.holes = Array.isArray(options.holes) ? options.holes : [];
+		this.hostHole = options.hole;
 		try {
 			this.compiled = new vm.Script(`(async () => {\n${body}\n})()`, {
-				filename: `workflow:${meta.name}`,
+				filename: `${this.fill ? "workflow-hole" : "workflow"}:${meta.name}`,
 				lineOffset: -1
 			});
 		} catch (error) {
-			throw new WorkflowError(`workflow script does not parse: ${String(error)}`, "SCRIPT_PARSE", { cause: error });
+			throw new WorkflowError(`${this.fill ? "hole fill" : "workflow script"} does not parse: ${String(error)}`, "SCRIPT_PARSE", { cause: error });
 		}
 		this.context = vm.createContext({}, { name: `workflow:${meta.name}` });
 		const globals = {
@@ -718,7 +732,20 @@ var WorkflowExecution = class {
 			},
 			args
 		};
+		// A hole fill sees the six globals plus only its explicit scope.
+		if (this.fill) {
+			for (const [key, value] of Object.entries(options.scope ?? {})) globals[key] = value;
+			if (this.capabilities.holes === true) globals.hole = () => {
+				throw new WorkflowError("hole() cannot be called from a hole fill", "HOLE_NESTED");
+			};
+		} else if (this.capabilities.holes === true) {
+			globals.hole = (name, prompt, scope) => this.contain(this.hole(name, prompt, scope));
+		}
 		for (const [key, value] of Object.entries(globals)) this.context[key] = typeof value === "function" ? Object.freeze(value) : value;
+	}
+	/** 1-based count of `agent()` calls started (the `agentsStarted` result field). */
+	get started() {
+		return this.state.started;
 	}
 	/**
 	* Run the script and materialize its JSON return value.
@@ -762,6 +789,65 @@ var WorkflowExecution = class {
 			throw new WorkflowError(`the workflow's return value is not plain JSON data — ${error.message}. Return only JSON-serializable objects/arrays/scalars.`, "RESULT_UNSERIALIZABLE", { cause: error });
 		}
 	}
+	/**
+	* The call site of the running `hole()` call: the workflow file's line and column from
+	* the first stack frame that names it. The engine checks it against the literal sites
+	* the host scanned, so a computed name is not an approved hole.
+	*/
+	holeSite() {
+		const stack = new Error("hole call site").stack;
+		if (typeof stack !== "string") return undefined;
+		for (const line of stack.split("\n")) {
+			if (!line.includes("workflow:") || line.includes("workflow-hole:")) continue;
+			const match = /.*:(\d+):(\d+)\)?$/.exec(line.trim());
+			if (match === null) continue;
+			return { line: Number(match[1]), column: Number(match[2]) };
+		}
+		return undefined;
+	}
+	/** The `hole(name, prompt, scope)` hook: wait for the Bot's fill and run it here. */
+	async hole(rawName, rawPrompt, rawScope) {
+		if (this.fill) throw new WorkflowError("hole() cannot be called from a hole fill", "HOLE_NESTED");
+		if (this.fanout > 0) throw new WorkflowError("hole() cannot be called inside a parallel() or pipeline() callback; call it in the script body, outside the fan-out", "HOLE_FANOUT");
+		if (typeof rawName !== "string" || rawName.length === 0) throw new WorkflowError("hole() requires a non-empty name string", "INVALID_ARGUMENT");
+		if (typeof rawPrompt !== "string" || rawPrompt.length === 0) throw new WorkflowError("hole() requires a non-empty prompt string", "INVALID_ARGUMENT");
+		const site = this.holeSite();
+		if (site === undefined) throw new WorkflowError("hole() could not read its call site; call it with a literal name in the script body", "HOLE_SITE");
+		const approved = this.holes.find(hole => hole.line === site.line && hole.column === site.column);
+		if (approved === undefined) throw new WorkflowError(`hole("${rawName}") is not a literal call site listed in the script; only the call sites the user confirmed may wait for a fill`, "HOLE_SITE");
+		if (approved.name !== rawName) throw new WorkflowError(`hole("${rawName}") does not match the literal name at its call site`, "HOLE_SITE");
+		if (this.usedHoles.has(rawName)) throw new WorkflowError(`hole("${rawName}") was already called in this run`, "HOLE_REPEAT");
+		let scope;
+		try {
+			scope = materializeFromRealm(rawScope === void 0 ? {} : rawScope, "hole() scope");
+		} catch (error) {
+			/* v8 ignore next -- defensive rethrow arm materializeFromRealm only throws MaterializeError */
+			if (!(error instanceof MaterializeError)) throw error;
+			throw new WorkflowError(`hole() scope must be plain JSON data — ${error.message}`, "INVALID_ARGUMENT", { cause: error });
+		}
+		if (typeof scope !== "object" || scope === null || Array.isArray(scope)) throw new WorkflowError("hole() scope must be an object", "INVALID_ARGUMENT");
+		for (const key of Object.keys(scope)) {
+			if (["agent", "parallel", "pipeline", "phase", "log", "args", "hole"].includes(key)) throw new WorkflowError(`hole() scope cannot bind the reserved global "${key}"`, "INVALID_ARGUMENT");
+		}
+		if (typeof this.hostHole !== "function") throw new WorkflowError("hole() needs a host that fills holes; this run has none", "HOLE_UNAVAILABLE");
+		this.usedHoles.add(rawName);
+		let code;
+		try {
+			code = await this.hostHole({ name: rawName, prompt: rawPrompt, scope, site });
+		} catch (error) {
+			throw new WorkflowError(`hole("${rawName}") was not filled: ${renderThrown(error)}`, "HOLE_FILL", { cause: error });
+		}
+		if (typeof code !== "string" || code.trim() === "") throw new WorkflowError(`hole("${rawName}") was filled with no code`, "HOLE_FILL");
+		const fill = new WorkflowExecution(this.meta, code, this.args, this.limits, this.observer, this.children, {
+			state: this.state,
+			fill: true,
+			scope,
+			capabilities: this.capabilities
+		});
+		const result = await fill.drive();
+		if (result.stopReason !== "completed") throw new WorkflowError(`hole("${rawName}") fill failed: ${result.error ?? result.stopReason}`, "HOLE_FILL");
+		return result.value;
+	}
 	/** Acquire one concurrency slot in FIFO order. */
 	acquireSlot() {
 		if (this.activeSlots < this.limits.maxConcurrentAgents) {
@@ -784,9 +870,9 @@ var WorkflowExecution = class {
 	async agent(rawPrompt, rawOpts) {
 		if (typeof rawPrompt !== "string" || rawPrompt.length === 0) throw new WorkflowError("agent() requires a non-empty prompt string", "INVALID_ARGUMENT");
 		const opts = this.readAgentOptions(rawOpts);
-		if (this.started >= this.limits.maxTotalAgents) throw new WorkflowError(`this run reached its total agent cap (${this.limits.maxTotalAgents}) — a runaway-loop backstop; raise the applicable maxTotalAgents limit if the scale is intentional`, "AGENT_CAP");
-		this.started += 1;
-		const seq = this.started;
+		if (this.state.started >= this.limits.maxTotalAgents) throw new WorkflowError(`this run reached its total agent cap (${this.limits.maxTotalAgents}) — a runaway-loop backstop; raise the applicable maxTotalAgents limit if the scale is intentional`, "AGENT_CAP");
+		this.state.started += 1;
+		const seq = this.state.started;
 		const label = opts.label ?? defaultLabel(rawPrompt);
 		const phase = opts.phase ?? this.currentPhase;
 		await this.acquireSlot();
@@ -795,6 +881,7 @@ var WorkflowExecution = class {
 			try {
 				run = await this.children.startAgent({
 					prompt: rawPrompt,
+					label,
 					...opts.schema !== void 0 ? { schema: opts.schema } : {},
 					...opts.provider !== void 0 ? { provider: opts.provider } : {},
 					...opts.model !== void 0 ? { model: opts.model } : {}
@@ -903,11 +990,14 @@ var WorkflowExecution = class {
 			return thunk;
 		});
 		return Promise.all(thunks.map(async (thunk) => {
+			this.fanout += 1;
 			try {
 				return await thunk();
 			} catch (error) {
 				if (isFatalWorkflowError(error)) throw error;
 				return null;
+			} finally {
+				this.fanout -= 1;
 			}
 		}));
 	}
@@ -922,12 +1012,15 @@ var WorkflowExecution = class {
 		});
 		return Promise.all(rawItems.map(async (item, index) => {
 			let value = item;
+			this.fanout += 1;
 			try {
 				for (const stage of stages) value = await stage(value, item, index);
 				return value;
 			} catch (error) {
 				if (isFatalWorkflowError(error)) throw error;
 				return null;
+			} finally {
+				this.fanout -= 1;
 			}
 		}));
 	}
@@ -1017,7 +1110,11 @@ async function runWorkflowGuest(host) {
 				await host.disposeChild({ callId });
 			}
 		};
-	} }).drive();
+	} }, {
+		capabilities: init.capabilities,
+		holes: init.holes,
+		...(typeof host.hole === "function" ? { hole: host.hole } : {})
+	}).drive();
 	await drain();
 	return progressError === void 0 ? result : {
 		value: null,

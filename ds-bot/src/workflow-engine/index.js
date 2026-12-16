@@ -9,6 +9,7 @@ import { Script } from 'node:vm'
 import { WorkflowEngine, WorkflowError, WorkflowRunId } from '@deepseek-ai/dsh-workflow'
 import { AnbotWorkflowRun } from './run.js'
 import { validateMeta } from './meta.js'
+import { literalHoles } from './holes.js'
 
 export const ENGINE_NAME = 'ds-bot/workflow-engine'
 // The switches the engine row may carry; this slice gives them a place and a report only.
@@ -97,6 +98,40 @@ export class AnbotWorkflowEngine extends WorkflowEngine {
     super(ctx)
     if (ctx.ptcRuntime.language !== 'typescript') throw new Error('workflow-engine requires the Node TypeScript PTC runtime')
     this.config = normalizeConfig(config)
+    // Live runs and the child sessions that belong to them, so a subagent's `escalate`
+    // tool call can find its run. Both are process memory; the run follows the Session.
+    this.runs = new Map()
+    this.childRuns = new Map()
+    this.control = {
+      answer: (runId, questionId, answer) => {
+        const run = this.runs.get(runId)
+        if (run === undefined) throw new Error('This workflow run is not live in this engine')
+        if (run.answerQuestion(questionId, answer) !== true) throw new Error('This question is no longer open in the run')
+        return true
+      },
+      fillHole: (runId, name, code) => {
+        const run = this.runs.get(runId)
+        if (run === undefined) throw new Error('This workflow run is not live in this engine')
+        return run.fillHole(name, code)
+      },
+      live: runId => this.runs.has(runId),
+    }
+  }
+
+  /** The run a child session belongs to, walking up through nested subagents. */
+  runForChild(sessionId) {
+    if (typeof sessionId !== 'string' || sessionId === '') return undefined
+    let current = sessionId
+    const seen = new Set()
+    while (typeof current === 'string' && current !== '' && seen.size < 16 && !seen.has(current)) {
+      const run = this.childRuns.get(current)
+      if (run !== undefined) return run
+      seen.add(current)
+      const session = this.ctx.get?.('sessions')?.get?.(current)
+      const parent = session?.header?.parentSession
+      current = typeof parent === 'string' ? parent : undefined
+    }
+    return undefined
   }
 
   /**
@@ -119,11 +154,14 @@ export class AnbotWorkflowEngine extends WorkflowEngine {
       maxItemsPerCall: this.config.maxItemsPerCall,
       syncTimeoutMs: this.config.syncTimeoutMs,
     }
+    const capabilities = this.config.capabilities
     const init = {
       meta,
       body: request.script,
       ...request.args !== undefined ? { args: structuredClone(request.args) } : {},
       limits,
+      capabilities,
+      ...capabilities.holes ? { holes: literalHoles(request.script) } : {},
     }
     // Captured service handles keep a holder-owned run usable after engine unload.
     const runCtx = this.ctx
@@ -143,9 +181,18 @@ export class AnbotWorkflowEngine extends WorkflowEngine {
         log: (message) => { this.emitWorkflowEvent('workflow/log', info, message) },
         agentStart: (agent) => { this.emitWorkflowEvent('workflow/agent-start', info, agent) },
         agentEnd: (agent) => { this.emitWorkflowEvent('workflow/agent-end', info, agent) },
+        event: (name, payload) => { this.emitWorkflowEvent(name, info, payload) },
+        childStart: (record) => { this.childRuns.set(record.run.childId, run) },
       },
       request.signal,
     )
+    this.runs.set(id, run)
+    void run.result.then(() => {
+      this.runs.delete(id)
+      for (const [childId, mapped] of this.childRuns) {
+        if (mapped === run) this.childRuns.delete(childId)
+      }
+    })
 
     this.emitWorkflowEvent('workflow/start', info)
     // `workflow/end` fires as the (never-rejecting) result settles, with the

@@ -5,6 +5,13 @@ import { assertObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import { assertNever, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import { WORKFLOW_GUEST_SOURCE } from './guest-source.js'
 
+// #69 initial values, written back to docs/plans/2026-12-02-workflow-plugins.md §4.
+// A question waits this long, then the call is an ordinary result and the run goes on.
+export const ANSWER_TIMEOUT_MS = 10 * 60 * 1000
+// Each subagent task asks at most this many questions, and each run this many.
+export const QUESTIONS_PER_CHILD = 3
+export const QUESTIONS_PER_RUN = 20
+
 const GUEST_URL = `data:text/javascript,${encodeURIComponent(WORKFLOW_GUEST_SOURCE)}`
 const PROGRAM = `const { runWorkflowGuest } = await import(${JSON.stringify(GUEST_URL)}); return await runWorkflowGuest(workflowHost);`
 
@@ -29,6 +36,7 @@ function childRequest(value) {
   const prompt = text(request.prompt, 'prompt')
   const provider = request.provider === undefined ? undefined : text(request.provider, 'provider')
   const model = request.model === undefined ? undefined : text(request.model, 'model')
+  const label = request.label === undefined ? undefined : text(request.label, 'label')
   let schema
   if (request.schema !== undefined) {
     const candidate = object(request.schema)
@@ -37,6 +45,7 @@ function childRequest(value) {
   }
   return {
     prompt,
+    ...label === undefined ? {} : { label },
     ...provider === undefined ? {} : { provider },
     ...model === undefined ? {} : { model },
     ...schema === undefined ? {} : { schema },
@@ -139,6 +148,19 @@ export class AnbotWorkflowRun {
     this.terminal = false
     this.cancelReason = undefined
     this.disposed = undefined
+    // #69: escalate questions and hole fills waiting on the Bot. Both settle with an
+    // error when the run is stopped; unanswered work never outlives it.
+    this.capabilities = init.capabilities ?? {}
+    this.holes = Array.isArray(init.holes) ? init.holes : []
+    this.questions = new Map()
+    this.questionsAsked = 0
+    this.questionsByChild = new Map()
+    this.questionSeq = 0
+    this.holesPending = new Map()
+    this.holesFilled = new Set()
+    this.controller.signal.addEventListener('abort', () => {
+      this.abortWaits(this.controller.signal.reason)
+    }, { once: true })
 
     this.externalAbort = () => { this.cancel('workflow signal aborted') }
     if (signal?.aborted) this.externalAbort()
@@ -189,6 +211,9 @@ export class AnbotWorkflowRun {
         for (const event of progressBatch(value)) this.onProgress(event)
         return Promise.resolve(null)
       },
+      ...this.capabilities.holes === true
+        ? { hole: value => this.track(this.holeRequest(value)) }
+        : {},
     }
   }
 
@@ -201,12 +226,116 @@ export class AnbotWorkflowRun {
     return record
   }
 
+  // #69: a child's model asks its Bot a question through the `escalate` tool. The run
+  // emits the question and waits; the answer, a timeout or a cap is an ordinary result.
+  async escalate(childId, question, evidence, signal) {
+    if (this.capabilities.escalate !== true) return 'This workflow run does not have the escalate capability enabled.'
+    if (this.questionsAsked >= QUESTIONS_PER_RUN) return `This run has already asked its limit of ${QUESTIONS_PER_RUN} questions; go on with what you have.`
+    const asked = this.questionsByChild.get(childId) ?? 0
+    if (asked >= QUESTIONS_PER_CHILD) return `This subagent task has already asked its limit of ${QUESTIONS_PER_CHILD} questions; go on with what you have.`
+    this.requireActive()
+    const record = this.childRecord(childId)
+    const seq = record?.callId
+    const label = record?.label ?? childId
+    this.questionsAsked += 1
+    this.questionsByChild.set(childId, asked + 1)
+    const questionId = `${this.id}:q${++this.questionSeq}`
+    const deferred = Promise.withResolvers()
+    const entry = {
+      runId: this.id, questionId, childId, ...(seq === undefined ? {} : { seq }), label, question, evidence,
+      askedAt: Date.now(), timeoutMs: ANSWER_TIMEOUT_MS,
+    }
+    const settle = (outcome, answer, error) => {
+      if (this.questions.get(questionId) !== entry) return
+      this.questions.delete(questionId)
+      clearTimeout(timeout)
+      offAbort()
+      this.observer.event('anbot-workflow/escalate-settled', { runId: this.id, questionId, outcome })
+      if (outcome === 'answered') deferred.resolve(answer)
+      else if (outcome === 'timeout') deferred.resolve(`No answer arrived within ${Math.round(ANSWER_TIMEOUT_MS / 60_000)} minutes; go on with what you have.`)
+      else deferred.reject(error ?? new Error('The question was cancelled'))
+    }
+    entry.settle = settle
+    const timeout = setTimeout(() => { settle('timeout') }, ANSWER_TIMEOUT_MS)
+    timeout.unref?.()
+    const onAbort = () => { settle('cancelled', undefined, new Error('The subagent task was cancelled while its question waited')) }
+    const offAbort = () => signal?.removeEventListener('abort', onAbort)
+    this.questions.set(questionId, entry)
+    this.observer.event('anbot-workflow/escalate', { ...entry, settle: undefined })
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
+    return deferred.promise
+  }
+
+  /** Resolve one waiting question with the Bot's answer; false when it is no longer open. */
+  answerQuestion(questionId, answer) {
+    const entry = this.questions.get(questionId)
+    if (entry === undefined) return false
+    entry.settle('answered', answer)
+    return true
+  }
+
+  // #69: `hole(name, prompt, scope)` waits for the Bot's fill. Only a call site the host
+  // listed and the user confirmed may wait; the guest checks the same list first.
+  async holeRequest(value) {
+    this.requireActive()
+    const request = object(value)
+    const name = text(request.name, 'hole name')
+    const prompt = text(request.prompt, 'hole prompt')
+    const site = object(request.site)
+    if (!Number.isSafeInteger(site.line) || site.line < 1 || !Number.isSafeInteger(site.column) || site.column < 1) throw new Error('workflow hole site must name a line and column')
+    const approved = this.holes.find(hole => hole.line === site.line && hole.column === site.column)
+    if (approved === undefined || approved.name !== name) throw new Error(`hole("${name}") is not a literal call site listed for this run`)
+    if (this.holesFilled.has(name)) throw new Error(`hole("${name}") was already filled in this run`)
+    if (this.holesPending.has(name)) throw new Error(`hole("${name}") is already waiting in this run`)
+    const deferred = Promise.withResolvers()
+    this.holesPending.set(name, deferred)
+    this.observer.event('anbot-workflow/hole', { runId: this.id, name, prompt, scope: json(request.scope ?? {}), at: Date.now() })
+    try {
+      return await deferred.promise
+    } finally {
+      this.holesPending.delete(name)
+    }
+  }
+
+  /** Fill one waiting hole; only a name on the confirmed list is accepted. */
+  fillHole(name, code) {
+    if (this.capabilities.holes !== true) throw new Error('This workflow run does not have the holes capability enabled')
+    if (typeof name !== 'string' || name.trim() === '') throw new Error('workflow_fill_hole needs the hole name')
+    if (!this.holes.some(hole => hole.name === name)) throw new Error(`"${name}" is not a hole listed in this run's script`)
+    const wait = this.holesPending.get(name)
+    if (wait === undefined) throw new Error(`No hole named "${name}" is waiting in this run`)
+    if (typeof code !== 'string' || code.trim() === '') throw new Error('workflow_fill_hole needs the code to run')
+    this.holesFilled.add(name)
+    wait.resolve(code)
+    this.observer.event('anbot-workflow/hole-filled', { runId: this.id, name })
+    return true
+  }
+
+  /** Called when the run stops: every unanswered question and every waiting hole fails. */
+  abortWaits(reason) {
+    for (const entry of [...this.questions.values()]) {
+      entry.settle('cancelled', undefined, new Error(`The workflow run stopped while the question waited: ${reason}`))
+    }
+    for (const [name, deferred] of [...this.holesPending]) {
+      this.holesPending.delete(name)
+      deferred.reject(new Error(`The workflow run stopped while hole "${name}" waited: ${reason}`))
+    }
+  }
+
+  childRecord(childId) {
+    for (const record of this.children.values()) {
+      if (record.run?.childId === childId) return record
+    }
+    return undefined
+  }
+
   async startChild(request) {
     this.requireActive()
     const callId = ++this.started
     const run = await this.subagents.startActivation({
       provider: this.provider,
-      label: `${this.meta.name} child ${callId}`,
+      label: request.label ?? `${this.meta.name} child ${callId}`,
       delivery: 'caller',
       signal: this.controller.signal,
       cwd: await this.cwd,
@@ -220,7 +349,7 @@ export class AnbotWorkflowRun {
         },
       },
     })
-    const record = { callId, run }
+    const record = { callId, run, label: request.label ?? `${this.meta.name} child ${callId}` }
     this.children.set(callId, record)
     // A provider can publish after the signal fired while startup was pending.
     if (this.controller.signal.aborted) {
