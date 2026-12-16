@@ -5,7 +5,7 @@ import { FishLogo } from './dsh-primitives.js'
 import { inkFill } from './inks.js'
 import { isMainOf } from './sources.js'
 import { currentPart, previewOf, relativeShort } from './text.js'
-import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, ConnectorIcon, PlugIcon, SwitchIcon, CloudDownloadIcon, SignInIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
+import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, ConnectorIcon, PlugIcon, SwitchIcon, CloudDownloadIcon, SignInIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon, DexIcon } from './icons.js'
 import { lookOf, MAIN_LOOK } from './characters.js'
 import { ANBOT_MARKS } from './marks/anbot-assets.js'
 import { botState, BotMark, BotAvatar, RoomAvatar } from './mark.js'
@@ -611,8 +611,18 @@ function BootFailed({ actions }) {
       : null)
 }
 
+// The dex's entry in the team's column: the page is the shell's own panel
+// (dex-view.js), and this row names it where the shell's sidebar is folded away.
+function DexEntry({ rail, active, actions }) {
+  return h('button', {
+    type: 'button', className: rail ? 'bt-side-dex rail' : 'bt-side-dex', onClick: () => actions.selectPanel('dex'),
+    'aria-label': rail ? t('Dex') : undefined, title: rail ? t('Dex') : undefined, 'aria-current': active ? 'page' : undefined,
+  }, h('span', { className: 'bt-side-dex-ic', 'aria-hidden': true }, h(DexIcon)), rail ? null : h('span', { className: 'bt-side-dex-label' }, t('Dex')))
+}
+
 export function TeamSidebar(props) {
   const { wide, useRoster, useUi, useSessions, actions } = props
+  const dexActive = props.usePanelInfo ? props.usePanelInfo(info => info.activePanelId === 'dex') : false
   const listRef = useRef(null)
   const roster = useRoster(value => value)
   const markedUnread = useUi(value => value.unread)
@@ -942,6 +952,7 @@ export function TeamSidebar(props) {
     : h('div', { className: 'bt-rail-top' },
         h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)),
         main ? h(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? h(BootFailed, { actions }) : h('div', { className: 'bt-hint' }, t('Setting up your Main Bot…')),
+        h(DexEntry, { rail: true, active: dexActive, actions }),
         h('span', { className: 'bt-rail-sep', 'aria-hidden': true }))
   // The foot stands in for the shell's hidden footer: the account avatar and the
   // Plugins shortcut, the update cloud against the divider, and on the rail the
@@ -958,6 +969,7 @@ export function TeamSidebar(props) {
         h(PluginsButton, { actions }))
   const content = h('div', { className: wideContent ? 'bt-side' : 'bt-side bt-rail', onKeyDown: typeToSearch },
     top,
+    wideContent ? h(DexEntry, { active: dexActive, actions }) : null,
     wideContent && roster.readOnly ? h('div', { className: 'bt-hint bt-read-only', role: 'status' }, hostText(roster.readOnly)) : null,
     h('div', {
       ref: listRef, className: 'bt-list', role: 'region', 'aria-label': t('Bot list'),

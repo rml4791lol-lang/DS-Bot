@@ -157,6 +157,21 @@ body[data-bt-motion=quiet] .bt-mark[data-poke]{cursor:default}
 @container bt-side-top (max-width:300px){.bt-side-top>.bt-brand{flex-basis:100%}}
 .bt-round:hover{background:var(--bt-hover)}
 .bt-round:active{transform:scale(.94)}
+/* The dex's row in the team's column: one page of the main area, above the Bot rows
+   and beside the Main Bot on the rail. */
+.bt-side-dex{display:flex;align-items:center;gap:8px;min-height:36px;margin:4px 0 0;padding:4px 6px;border:0;border-radius:10px;background:transparent;color:var(--bt-ink);font-family:inherit;text-align:left;cursor:pointer;width:100%;box-sizing:border-box;transition:background-color .12s ease}
+.bt-side-dex:hover{background:var(--bt-hover)}
+.bt-side-dex[aria-current=page]{background:var(--bt-active)}
+.bt-side-dex:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
+.bt-side-dex-ic{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-side-dex-ic svg{width:15px;height:15px}
+.bt-side-dex-label{min-width:0;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-side-dex[aria-current=page] .bt-side-dex-label{font-weight:500}
+.bt-side-dex.rail{width:36px;height:36px;min-height:0;justify-content:center;border:1px solid var(--bt-line);background:var(--bt-main);color:var(--bt-ink)}
+.bt-side-dex.rail:hover{background:var(--bt-hover)}
+.bt-side-dex.rail[aria-current=page]{box-shadow:inset 0 0 0 2px var(--bt-accent)}
+.bt-side-dex.rail .bt-side-dex-ic{width:auto;height:auto;background:none;color:inherit}
+.bt-side-dex.rail .bt-side-dex-ic svg{width:18px;height:18px}
 .bt-list{display:flex;flex-direction:column;gap:3px;overflow-y:auto;min-height:0;flex:1 1 auto}
 /* Chromium ignores ::-webkit-scrollbar when scrollbar-width or scrollbar-color (inherited) is non-auto. */
 .bt-side:not(.bt-rail)>.bt-list{margin-right:-12px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto}
@@ -219,8 +234,8 @@ html[data-bt-collapsing] [class*="_frame"]:has(>[class*="_sidebarCol"]){transiti
 .bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px}
 .bt-rail-top{display:flex;flex-direction:column;align-items:center;gap:8px;padding-bottom:8px}
 @media (max-width:600px) and (min-height:501px){
-.bt-rail-top .bt-round,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account),.bt-leftcol-foot-rail .bt-you{width:56px;height:56px;flex:none}
-.bt-rail-top>.bt-round svg,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account) svg{width:22px;height:22px}
+.bt-rail-top .bt-round,.bt-rail-top>.bt-side-dex,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account),.bt-leftcol-foot-rail .bt-you{width:56px;height:56px;flex:none}
+.bt-rail-top>.bt-round svg,.bt-rail-top>.bt-side-dex svg,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account) svg{width:22px;height:22px}
 }
 .bt-rail-sep{width:24px;height:1px;flex:none;background:var(--bt-line)}
 .bt-rail .bt-agent{width:56px}

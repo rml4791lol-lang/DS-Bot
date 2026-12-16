@@ -82,6 +82,7 @@ import { needsIdleSample, pollDelay } from './polling.js'
 import { installMotionRest } from './motion-rest.js'
 import { agentSessionToReuse, singleFlight } from './agent-new.js'
 import { TEAM_OVERVIEW_CSS } from './team-overview.js'
+import { DEX_CSS, DexView } from './dex-view.js'
 import { TextSelectionAction, ANNOTATION_CSS } from './text-annotation.js'
 import { installAgentForks } from './agent-fork.js'
 import { createAvatarRefCache } from './avatar-refs.js'
@@ -655,6 +656,9 @@ export function apply(ctx) {
   }
   const endOpening = () => { openingWait.end() }
   const show = listedOpener({ list: ctx.sessions.list, refresh: () => Promise.resolve(ctx.sessions.refresh?.()).catch(quietly('refresh sessions')), open: (target) => { expected = target; ctx.uiWorkspace.openSession(target) }, current: mainView, begin: beginOpening, done: endOpening })
+  // A page of the main area (the dex) stands in for the conversation: opening a conversation
+  // puts the conversation back, also when it is the one already open.
+  const leavePanel = () => { if (ctx.layout?.panelInfo?.getSnapshot().activePanelId != null) ctx.layout.selectPanel(null) }
   // Whether the open Bot panel is folded away for lack of room: its opener then
   // means "show it" (the column yields), not "close it". A panel shown because
   // the column already yielded is not folded, so its opener closes it.
@@ -746,6 +750,7 @@ export function apply(ctx) {
       navSeq += 1
       ui.set(state => (state.teamOverview || state.newChat || state.exchange || state.menu || state.palette || state.groupSearch ? { ...state, teamOverview: false, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null } : state))
       setPlain(false)
+      leavePanel()
       const target = partFor(id)
       show(target)
     },
@@ -755,6 +760,7 @@ export function apply(ctx) {
       navSeq += 1
       ui.set(state => ({ ...state, teamOverview: false, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, details: null, view: 'details', renaming: false, tab: null, task: null, run: null, runSurface: null, workflowSave: null }))
       setPlain(true)
+      leavePanel()
       show(sessionId)
     },
     addAgent: async () => {
@@ -1165,7 +1171,7 @@ export function apply(ctx) {
       return () => { if (typeof off === 'function') off() }
     }, 'ds-bot: computer actions')
   }
-  const face = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, surface, update, frame, sidebarPref, settingsShellHeld, workflow } })
+  const face = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, surface, update, frame, sidebarPref, settingsShellHeld, workflow, panelInfo: ctx.layout?.panelInfo } })
   // Since DSH 0.2.1-alpha.3 user text is drawn by rules and a content factory, not the
   // primitives' text projection; the user's bubble draws with either (user-message.js).
   const hostDrawsUserText = typeof ctx.uiConversation.userText?.register === 'function'
@@ -1369,6 +1375,8 @@ export function apply(ctx) {
   // commonly use and goes below whatever already holds the cell, so a plugin that
   // shadows the same cell neither breaks the install nor shows through.
   const BOT_PRIORITY = -100
+  // The dex's page of the main area. The left column's row (sidebar.js) opens it by the same id.
+  const DEX_PANEL = 'dex'
   const shadow = (name, options, component) => ctx.slots.inject(name, () => ctx.slots.register({
     name, ...options, ...(options.priority === undefined ? {} : { priority: freePriority(ctx.slots.entries(name), options) }),
   }, component))
@@ -1462,6 +1470,7 @@ export function apply(ctx) {
     [SIDE_CSS, 'side'],
     [BROWSER_CSS, 'browser'],
     [TEAM_OVERVIEW_CSS, 'team-overview'],
+    [DEX_CSS, 'dex'],
     [TEAM_BOARD_CSS, 'team-board'],
     [TEAM_BOARD_HOST_CSS, 'team-board-host'],
   ]
@@ -1501,6 +1510,9 @@ export function apply(ctx) {
     () => shadow('sidebar.brand.mark', { priority: BOT_PRIORITY }, BrandMark),
     () => shadow('sidebar.brand.name', { priority: BOT_PRIORITY }, BrandName),
     () => shadow('sidebar.footer.action', { id: 'bot-account', order: -200, inject: face }, FooterAccount),
+    // The dex is a DSH main panel: a page of the main area, with the sidebar where it is. The team's
+    // own left column names it (DexEntry in sidebar.js), since the shell's sidebar stays folded.
+    () => shadow('main', { key: DEX_PANEL, inject: face }, DexView),
     () => shadow('settings.trigger', { priority: BOT_PRIORITY }, YouAvatar),
     // The whale wins the seat over a shell account plugin's own launcher (the
     // Desktop's "··· More"), which comes back in Agent mode.
