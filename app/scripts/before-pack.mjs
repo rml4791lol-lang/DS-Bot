@@ -3,9 +3,10 @@
 // another architecture would carry them and not start, so such a build stops here.
 import { Arch } from 'electron-builder'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseRelayConfig } from '../src/relay-config.mjs'
 import { x as extractTar } from 'tar'
 import { preparePrimaryRuntime, runtimeTarget } from './prepare-runtime.mjs'
 
@@ -84,7 +85,27 @@ export async function syncDsBotPackage({ appDir = process.cwd(), run = execFileS
   }
 }
 
-export async function beforePack(context, prepare = preparePrimaryRuntime, sync = syncDsBotPackage) {
+/**
+ * Take the owner's relay configuration, if it is there, beside the asar; a build without
+ * one stages nothing and the app runs without a relay. A stale copy from an earlier build
+ * is removed so an old address never rides along.
+ * @param {{ appDir?: string }} [options]
+ */
+export function stageRelayConfig({ appDir = process.cwd() } = {}) {
+  const source = join(appDir, 'relay.config.json')
+  const staged = join(appDir, 'build', 'relay.config.json')
+  if (!existsSync(source)) {
+    rmSync(staged, { force: true })
+    return undefined
+  }
+  // The build must not ship a file the app would refuse at every start.
+  parseRelayConfig(readFileSync(source, 'utf8'))
+  mkdirSync(join(appDir, 'build'), { recursive: true })
+  copyFileSync(source, staged)
+  return staged
+}
+
+export async function beforePack(context, prepare = preparePrimaryRuntime, sync = syncDsBotPackage, stage = stageRelayConfig) {
   const targets = []
   for (const archToNames of context.packager?.packagerOptions?.targets?.values() ?? [])
     for (const arch of archToNames.keys()) targets.push(Arch[arch])
@@ -92,5 +113,6 @@ export async function beforePack(context, prepare = preparePrimaryRuntime, sync 
   if (problem !== undefined) throw new Error(problem)
   const appDir = context.packager.appDir ?? context.packager.projectDir
   await sync({ appDir })
+  stage({ appDir })
   await prepare(officeRuntimeRequest(context))
 }

@@ -328,7 +328,9 @@ export function install(rt) {
     const info = await credentials.describe(ref)
     if (key !== undefined && info.writable === false) throw invalid(`The API key for ${provider} is set outside DS Bot and cannot be changed here`)
     // A blank key keeps a key that is already there, else the provider's own sign-in.
-    const keyed = key !== undefined || info.configured === true
+    // `keyRef` names the key reference without a key yet, for a route whose key arrives
+    // later (the relay signs in after the route exists).
+    const keyed = key !== undefined || info.configured === true || body.keyRef === true
     const profile = custom ? customProfile(body, known, protocolsOf(map.get(PI_AI))) : {}
     if (keyed) profile.apiKeyEnv = ref
     await settings.mutate(PI_AI, [{ op: 'set', path: entry?.settingsPath ?? ['providers', provider], value: profile }], map.get(PI_AI)?.revision)

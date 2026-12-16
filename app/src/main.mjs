@@ -26,6 +26,7 @@ import { captureStdio, LogFile } from './logs.mjs'
 import { Pickers } from './picker-host.mjs'
 import { currentRootOf, driveOf, formatBytes, freeSpace, isEmptyTree, pickFrom, placeOf, rootOf, runningLow } from './place.mjs'
 import { createShell, SHELL_TEXT } from './shell.mjs'
+import { readRelayConfig, relayEnvValue } from './relay-config.mjs'
 import { readStartFrame, writeStartFrame } from './start-frame.mjs'
 import { explainOf, StartWindow } from './start-window.mjs'
 import { langOf } from './start/text.mjs'
@@ -630,6 +631,17 @@ async function removeMade() {
 const profileDir = () => join(places.dataDir, 'profiles', PROFILE)
 const pnpmEntry = () => join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
 const runtimeDir = () => app.isPackaged ? process.resourcesPath : join(here, '..', 'build', 'runtime')
+// The relay config is read here, once per Host start: a packaged app keeps it in the
+// resources beside the asar, a checkout in its own folder. A bad file is named and left
+// out; the app then starts with no relay rather than a half one.
+function relayEnvFromApp() {
+  try {
+    return relayEnvValue(readRelayConfig({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: join(here, '..') }))
+  } catch (error) {
+    console.warn(`Anbot: the relay configuration was refused: ${error?.message ?? error}`)
+    return undefined
+  }
+}
 const hostOutput = (stream, chunk) => {
   logs.write('engine', chunk)
   rawOutput[stream](/token=/iu.test(chunk) ? logs.redact(chunk) : chunk)
@@ -638,10 +650,11 @@ const hostOutput = (stream, chunk) => {
 function newHost() {
   // A Host of an attempt that a retry has replaced no longer stands for the start.
   const mine = attempt
+  const relay = relayEnvFromApp()
   const child = new HostProcess({
     entry: join(here, 'host.mjs'),
     cwd: profileDir(),
-    env: { ...process.env, DSH_HOME: places.dataDir, DS_BOT_PORT: String(port), DS_BOT_APP: '1', DS_BOT_APP_VERSION: app.getVersion(), DS_BOT_USER_DSH_HOME: userDshHome(), DS_BOT_RUNTIME_DIR: runtimeDir(), ...(app.isPackaged && process.platform === 'darwin' ? { DS_BOT_COMPUTER_HELPER_HOME: join(app.getPath('userData'), 'computer-use') } : {}), ...(places.workspace ? { DS_BOT_WORKSPACE: places.workspace } : {}) },
+    env: { ...process.env, DSH_HOME: places.dataDir, DS_BOT_PORT: String(port), DS_BOT_APP: '1', DS_BOT_APP_VERSION: app.getVersion(), DS_BOT_USER_DSH_HOME: userDshHome(), DS_BOT_RUNTIME_DIR: runtimeDir(), ...(relay === undefined ? {} : { ANBOT_RELAY: relay }), ...(app.isPackaged && process.platform === 'darwin' ? { DS_BOT_COMPUTER_HELPER_HOME: join(app.getPath('userData'), 'computer-use') } : {}), ...(places.workspace ? { DS_BOT_WORKSPACE: places.workspace } : {}) },
     pnpm: pnpmEntry(),
     onFailure: (error) => { if (mine === attempt) void fail(error) },
     output: hostOutput,

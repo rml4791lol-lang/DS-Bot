@@ -259,8 +259,12 @@ export function install(rt) {
   }
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
-  const READS = new Set(['secret-store', 'secret-unlock', 'state', 'team-overview-insights', 'sites', 'modules', 'models', 'efforts', 'providers', 'provider-models', 'earlier', 'chat', 'agent-chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'diagnostics', 'diagnostics-log', 'diagnostics-clear', 'update-check', 'update-install', 'dsh-update-install', 'repo-stars', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'agent-presets', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'api-audit', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail', 'team-activity', 'task-detail', 'bot-workflow', 'workflow-run', 'workflow-runs', 'workflow-definitions', 'workflow-definition', 'bot-spec', 'bot-worktree', 'bot-worktree-checkpoint-memory', 'bot-runtime', 'session-events', 'bot-routes', 'plan'])
+  const READS = new Set(['secret-store', 'secret-unlock', 'state', 'team-overview-insights', 'sites', 'modules', 'models', 'efforts', 'providers', 'provider-models', 'relay-status', 'earlier', 'chat', 'agent-chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'diagnostics', 'diagnostics-log', 'diagnostics-clear', 'update-check', 'update-install', 'dsh-update-install', 'repo-stars', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'agent-presets', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'api-audit', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail', 'team-activity', 'task-detail', 'bot-workflow', 'workflow-run', 'workflow-runs', 'workflow-definitions', 'workflow-definition', 'bot-spec', 'bot-worktree', 'bot-worktree-checkpoint-memory', 'bot-runtime', 'session-events', 'bot-routes', 'plan'])
   READS.add('chatgpt')
+  // The relay account is set up on the user's own computer only; a paired phone or a
+  // browser device may not reach these.
+  const RELAY_WRITES = new Set(['relay-login', 'relay-key', 'relay-logout'])
+  const RELAY_UNSET = Object.freeze({ configured: false, name: null, registerUrl: null, loggedIn: false, username: null, quota: null, used: null, unit: null, defaultModel: null, modelCount: null, keyConfigured: false, ready: false, reason: 'The relay is not set up' })
 
   const teamActivitySnapshot = (now = Date.now()) => {
     const since = now - 7 * 24 * 60 * 60 * 1000
@@ -451,6 +455,7 @@ export function install(rt) {
       await rt.refresh()
       const readOnly = rt.readOnly()
       if (readOnly !== undefined && !READS.has(endpoint)) return fail(readOnly, 'bot/read-only')
+      if (remote && RELAY_WRITES.has(endpoint)) return fail('The relay account is set up on the computer', 'bot/refused')
       switch (endpoint) {
         case 'session-events': {
           const sessionId = String(body.sessionId ?? '')
@@ -533,6 +538,19 @@ export function install(rt) {
           return ok(await rt.saveProviderModels(body))
         case 'provider-remove':
           return ok(await rt.removeProvider(String(body.provider ?? '')))
+        // The relay the app was packaged with. A build without one keeps answering a
+        // status the account menu can read, and refuses the three writes that need it.
+        case 'relay-status':
+          return ok(typeof rt.relayStatus === 'function' ? await rt.relayStatus() : RELAY_UNSET)
+        case 'relay-login':
+          if (typeof rt.relayLogin !== 'function') return fail('The relay is not set up', 'bot/unavailable')
+          return ok(await rt.relayLogin(body))
+        case 'relay-key':
+          if (typeof rt.relayKey !== 'function') return fail('The relay is not set up', 'bot/unavailable')
+          return ok(await rt.relayKey(body))
+        case 'relay-logout':
+          if (typeof rt.relayLogout !== 'function') return fail('The relay is not set up', 'bot/unavailable')
+          return ok(await rt.relayLogout())
         case 'duplicate-bot':
           await rt.load()
           return ok(await rt.duplicateBot(body.id))

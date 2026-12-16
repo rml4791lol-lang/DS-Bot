@@ -8,6 +8,9 @@ node_modules/
 /app/dist-next/
 /app/build/runtime/
 /app/build/runtime-cache/
+# The relay address and default model a build is made for. Only the example is tracked.
+/app/relay.config.json
+/app/build/relay.config.json
 
 # A DeepSeek Harness checkout for the tests and the test bench.
 /deepseek-harness/
