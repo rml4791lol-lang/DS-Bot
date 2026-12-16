@@ -24494,6 +24494,20 @@ body[data-bt-goal="2"] [class*="_scroll"]:has(> [class*="_column"]){padding-top:
 .bt-work-phrase>.bt-shimmer{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-work-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .bt-work-elapsed{white-space:nowrap}
+/* The status is the disclosure's header: the whole three-line block opens the
+   turn's steps, and the chevron says it can. Six rows show, then it scrolls. */
+.bt-work-head{position:relative;display:flex;flex-direction:column;gap:3px;align-items:stretch;width:100%;min-width:0;margin:0;padding:2px 6px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s ease}
+.bt-work-head:hover:not(:disabled){background:var(--bt-hover)}
+.bt-work-head:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-work-head:disabled{cursor:default}
+.bt-work-head>.bt-work-top{padding-right:16px}
+.bt-work-chevron{position:absolute;top:8px;right:6px;display:inline-flex;color:var(--bt-ink-3);pointer-events:none;transition:rotate ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
+.bt-work[data-expanded] .bt-work-chevron{rotate:180deg}
+.bt-work-panel{display:grid;gap:2px;margin:4px 0 0;padding:0 6px 0 12px;max-height:118px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;outline:none;border-radius:6px}
+.bt-work-panel:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-work-act{display:flex;align-items:baseline;gap:6px;min-width:0;height:18px;font-size:12px;line-height:18px}
+.bt-work-act-label{flex:none;color:var(--bt-ink-2);white-space:nowrap}
+.bt-work-act-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--bt-mono);color:var(--bt-ink-3)}
 .bt-typing[data-work=full] .bt-typing-bg{align-self:flex-start;margin-top:9px}
 @media (max-width:600px){.bt-typing[data-work=full]{gap:8px;padding-inline-start:4px}.bt-work-phrase{font-size:14px}}
 .bt-typing[data-exiting]{animation:bt-typing-out .14s cubic-bezier(.22,1,.36,1) forwards}
@@ -37799,6 +37813,16 @@ var TOOL_PHRASES = [
   [/image|photo|draw/i, "Working on an image"]
 ];
 var GROUP_PHRASES = { create_group: "Creating a group", update_group: "Updating the group", delete_group: "Deleting the group", post_to_group: "Posting in the group" };
+var ACTIVITY_TARGET_KEYS = ["path", "file_path", "pattern", "query", "url", "description", "command", "goal", "title"];
+function activityTarget(arg) {
+  for (const key of ACTIVITY_TARGET_KEYS) {
+    const value = arg(key);
+    if (typeof value !== "string") continue;
+    const one = value.replace(/\s+/g, " ").trim();
+    if (one !== "") return one.length > 160 ? `${one.slice(0, 159)}…` : one;
+  }
+  return void 0;
+}
 function toolActivity(name, arg, findBot, self) {
   switch (name) {
     case "ask_user":
@@ -37856,7 +37880,7 @@ function toolActivity(name, arg, findBot, self) {
     default:
       if (GROUP_PHRASES[name]) return { label: t(GROUP_PHRASES[name]), state: "sending" };
       const phrase = TOOL_PHRASES.find(([pattern]) => pattern.test(name))?.[1];
-      return { label: phrase ? t(phrase) : null, state: toolState(name) };
+      return { label: phrase ? t(phrase) : null, state: toolState(name), target: activityTarget(arg) };
   }
 }
 function workPhrase(doing) {
@@ -42414,29 +42438,58 @@ function statsOf(values) {
   const tokens = (usage?.uncachedInputTokens ?? 0) + (usage?.cacheReadTokens ?? 0) + (usage?.cacheWriteTokens ?? 0) + (usage?.outputTokens ?? 0);
   return { speed, tokens: tokens > 0 ? tokens : null };
 }
-function WorkStatus({ phrase, startAt, toolCount, firstToolAt, stats, metrics }) {
+function WorkStatus({ phrase, startAt, toolCount, firstToolAt, stats, metrics, ops = [], open = false, onToggle }) {
+  const count = ops.length;
   return (0, import_react43.createElement)(
-    "span",
-    { className: "bt-work" },
+    "div",
+    { className: "bt-work", "data-expanded": open || void 0 },
     (0, import_react43.createElement)(
-      "span",
-      { className: "bt-work-top" },
-      toolCount > 0 ? (0, import_react43.createElement)("span", { className: "bt-work-count" }, countText(toolCount)) : null,
-      toolCount > 0 ? (0, import_react43.createElement)("span", { className: "bt-work-dot", "aria-hidden": true }, "·") : null,
-      (0, import_react43.createElement)(ThinkClock, { start: startAt, frozenAt: firstToolAt })
+      "button",
+      {
+        type: "button",
+        className: "bt-work-head",
+        disabled: count === 0,
+        "aria-expanded": count > 0 ? open : void 0,
+        "aria-label": count > 0 ? t(open ? "Hide steps" : "Show steps") : void 0,
+        onClick: count > 0 ? onToggle : void 0
+      },
+      (0, import_react43.createElement)(
+        "span",
+        { className: "bt-work-top" },
+        toolCount > 0 ? (0, import_react43.createElement)("span", { className: "bt-work-count" }, countText(toolCount)) : null,
+        toolCount > 0 ? (0, import_react43.createElement)("span", { className: "bt-work-dot", "aria-hidden": true }, "·") : null,
+        (0, import_react43.createElement)(ThinkClock, { start: startAt, frozenAt: firstToolAt })
+      ),
+      (0, import_react43.createElement)("span", { className: "bt-work-phrase" }, (0, import_react43.createElement)(Shimmer, { key: phrase.key }, `${phrase.text}…`)),
+      (0, import_react43.createElement)(
+        "span",
+        { className: "bt-work-meta" },
+        (0, import_react43.createElement)(Elapsed, { at: startAt, bare: true, className: "bt-work-elapsed" }),
+        metrics && stats?.speed ? (0, import_react43.createElement)("span", { className: "bt-work-sep", "aria-hidden": true }, "·") : null,
+        metrics && stats?.speed ? (0, import_react43.createElement)("span", { title: t("{speed} tokens per second", { speed: speedText(stats.speed) }) }, `${speedText(stats.speed)} tok/s`) : null,
+        metrics && stats?.tokens ? (0, import_react43.createElement)("span", { className: "bt-work-sep", "aria-hidden": true }, "·") : null,
+        metrics && stats?.tokens ? (0, import_react43.createElement)("span", { title: t("{count} tokens in this Session", { count: stats.tokens }) }, `${compactCount(stats.tokens)} tokens`) : null
+      ),
+      count > 0 ? (0, import_react43.createElement)("span", { className: "bt-work-chevron", "aria-hidden": true }, (0, import_react43.createElement)(ChevronDownIcon)) : null
     ),
-    (0, import_react43.createElement)("span", { className: "bt-work-phrase" }, (0, import_react43.createElement)(Shimmer, { key: phrase.key }, `${phrase.text}…`)),
-    (0, import_react43.createElement)(
-      "span",
-      { className: "bt-work-meta" },
-      (0, import_react43.createElement)(Elapsed, { at: startAt, bare: true, className: "bt-work-elapsed" }),
-      metrics && stats?.speed ? (0, import_react43.createElement)("span", { className: "bt-work-sep", "aria-hidden": true }, "·") : null,
-      metrics && stats?.speed ? (0, import_react43.createElement)("span", { title: t("{speed} tokens per second", { speed: speedText(stats.speed) }) }, `${speedText(stats.speed)} tok/s`) : null,
-      metrics && stats?.tokens ? (0, import_react43.createElement)("span", { className: "bt-work-sep", "aria-hidden": true }, "·") : null,
-      metrics && stats?.tokens ? (0, import_react43.createElement)("span", { title: t("{count} tokens in this Session", { count: stats.tokens }) }, `${compactCount(stats.tokens)} tokens`) : null
-    )
+    open && count > 0 ? (0, import_react43.createElement)("div", {
+      className: "bt-work-panel",
+      role: "region",
+      "aria-label": t("Show steps"),
+      tabIndex: 0
+    }, ops.map((op) => (0, import_react43.createElement)(
+      "div",
+      {
+        key: op.id,
+        className: "bt-work-act",
+        title: opTitle(op)
+      },
+      (0, import_react43.createElement)("span", { className: "bt-work-act-label" }, op.text ?? t("On it")),
+      op.target ? (0, import_react43.createElement)("span", { className: "bt-work-act-target" }, op.target) : null
+    ))) : null
   );
 }
+var opTitle = (op) => [op.text ?? "", op.target ?? ""].filter(Boolean).join(" · ");
 
 // src/client/activity-row.js
 var import_react44 = require("react");
@@ -42604,10 +42657,16 @@ function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useLive, us
   const [toolCount, setToolCount] = (0, import_react44.useState)(0);
   const seenTools = (0, import_react44.useRef)(/* @__PURE__ */ new Set());
   const firstToolAt = (0, import_react44.useRef)(0);
+  const [ops, setOps] = (0, import_react44.useState)([]);
+  const opsLog = (0, import_react44.useRef)([]);
+  const [processOpen, setProcessOpen] = (0, import_react44.useState)(false);
   (0, import_react44.useEffect)(() => {
     seenTools.current = /* @__PURE__ */ new Set();
     firstToolAt.current = 0;
+    opsLog.current = [];
     setToolCount(0);
+    setOps([]);
+    setProcessOpen(false);
   }, [running, turnAt, pendingInput]);
   (0, import_react44.useEffect)(() => {
     if (!running) return;
@@ -42620,6 +42679,27 @@ function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useLive, us
     if (!added) return;
     setToolCount(seenTools.current.size);
     if (firstToolAt.current === 0) firstToolAt.current = Date.now();
+  }, [liveKey, running]);
+  (0, import_react44.useEffect)(() => {
+    if (!running) return;
+    let changed = false;
+    const next = opsLog.current;
+    for (const entry of tools) {
+      const found = next.find((op) => op.id === entry.id);
+      if (found === void 0) {
+        next.push({ id: entry.id, text: entry.label ?? t("On it"), target: entry.target });
+        changed = true;
+      } else {
+        const text = entry.label ?? found.text;
+        const target = entry.target ?? found.target;
+        if (text !== found.text || target !== found.target) {
+          found.text = text;
+          found.target = target;
+          changed = true;
+        }
+      }
+    }
+    if (changed) setOps(next.map((op) => ({ ...op })));
   }, [liveKey, running]);
   const [stats, setStats] = (0, import_react44.useState)(null);
   (0, import_react44.useEffect)(() => {
@@ -42724,7 +42804,10 @@ function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useLive, us
       toolCount,
       firstToolAt: firstToolAt.current,
       stats,
-      metrics: workMetricsOf(prefs)
+      metrics: workMetricsOf(prefs),
+      ops,
+      open: processOpen,
+      onToggle: () => setProcessOpen((value) => !value)
     }) : (0, import_react44.createElement)(
       "span",
       { className: "bt-typing-text", "aria-hidden": true },

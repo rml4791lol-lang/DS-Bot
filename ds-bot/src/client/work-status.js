@@ -1,6 +1,7 @@
 import { createElement as h, useEffect, useState } from 'react'
 import { AgentOrb } from '@firexcore/agent-orbs'
 import { Elapsed, Shimmer } from './cells.js'
+import { ChevronDownIcon } from './icons.js'
 import { t } from './i18n.js'
 
 // The status ornament comes from @firexcore/agent-orbs (MIT; see NOTICE): its
@@ -87,8 +88,20 @@ export function statsOf(values) {
 
 // The three-line status the user asked for: what the turn is doing, the phrase
 // it changes with, and the figures DSH already keeps. Compact keeps the old row.
-export function WorkStatus({ phrase, startAt, toolCount, firstToolAt, stats, metrics }) {
-  return h('span', { className: 'bt-work' },
+// The header is a disclosure: when the turn has operations, opening it lists
+// them, so the speed and the count stop being the only account of a long run.
+// Six rows show; past that the list scrolls inside its own box.
+export function WorkStatus({ phrase, startAt, toolCount, firstToolAt, stats, metrics, ops = [], open = false, onToggle }) {
+  const count = ops.length
+  return h('div', { className: 'bt-work', 'data-expanded': open || undefined },
+    h('button', {
+      type: 'button',
+      className: 'bt-work-head',
+      disabled: count === 0,
+      'aria-expanded': count > 0 ? open : undefined,
+      'aria-label': count > 0 ? t(open ? 'Hide steps' : 'Show steps') : undefined,
+      onClick: count > 0 ? onToggle : undefined,
+    },
     h('span', { className: 'bt-work-top' },
       toolCount > 0 ? h('span', { className: 'bt-work-count' }, countText(toolCount)) : null,
       toolCount > 0 ? h('span', { className: 'bt-work-dot', 'aria-hidden': true }, '·') : null,
@@ -99,5 +112,15 @@ export function WorkStatus({ phrase, startAt, toolCount, firstToolAt, stats, met
       metrics && stats?.speed ? h('span', { className: 'bt-work-sep', 'aria-hidden': true }, '·') : null,
       metrics && stats?.speed ? h('span', { title: t('{speed} tokens per second', { speed: speedText(stats.speed) }) }, `${speedText(stats.speed)} tok/s`) : null,
       metrics && stats?.tokens ? h('span', { className: 'bt-work-sep', 'aria-hidden': true }, '·') : null,
-      metrics && stats?.tokens ? h('span', { title: t('{count} tokens in this Session', { count: stats.tokens }) }, `${compactCount(stats.tokens)} tokens`) : null))
+      metrics && stats?.tokens ? h('span', { title: t('{count} tokens in this Session', { count: stats.tokens }) }, `${compactCount(stats.tokens)} tokens`) : null),
+    count > 0 ? h('span', { className: 'bt-work-chevron', 'aria-hidden': true }, h(ChevronDownIcon)) : null),
+    open && count > 0 ? h('div', {
+      className: 'bt-work-panel', role: 'region', 'aria-label': t('Show steps'), tabIndex: 0,
+    }, ops.map(op => h('div', {
+      key: op.id, className: 'bt-work-act', title: opTitle(op),
+    },
+    h('span', { className: 'bt-work-act-label' }, op.text ?? t('On it')),
+    op.target ? h('span', { className: 'bt-work-act-target' }, op.target) : null))) : null)
 }
+
+const opTitle = op => [op.text ?? '', op.target ?? ''].filter(Boolean).join(' · ')

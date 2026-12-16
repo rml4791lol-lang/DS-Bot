@@ -1050,6 +1050,19 @@ const TOOL_PHRASES = [
   [/image|photo|draw/i, 'Working on an image'],
 ]
 const GROUP_PHRASES = { create_group: 'Creating a group', update_group: 'Updating the group', delete_group: 'Deleting the group', post_to_group: 'Posting in the group' }
+// What a running tool works on, for the process list under the work status row:
+// the first human-meaningful argument, kept to one short line.
+const ACTIVITY_TARGET_KEYS = ['path', 'file_path', 'pattern', 'query', 'url', 'description', 'command', 'goal', 'title']
+function activityTarget(arg) {
+  for (const key of ACTIVITY_TARGET_KEYS) {
+    const value = arg(key)
+    if (typeof value !== 'string') continue
+    const one = value.replace(/\s+/g, ' ').trim()
+    if (one !== '') return one.length > 160 ? `${one.slice(0, 159)}…` : one
+  }
+  return undefined
+}
+
 function toolActivity(name, arg, findBot, self) {
   switch (name) {
     case 'ask_user': return null
@@ -1095,7 +1108,7 @@ function toolActivity(name, arg, findBot, self) {
     default:
       if (GROUP_PHRASES[name]) return { label: t(GROUP_PHRASES[name]), state: 'sending' }
       const phrase = TOOL_PHRASES.find(([pattern]) => pattern.test(name))?.[1]
-      return { label: phrase ? t(phrase) : null, state: toolState(name) }
+      return { label: phrase ? t(phrase) : null, state: toolState(name), target: activityTarget(arg) }
   }
 }
 

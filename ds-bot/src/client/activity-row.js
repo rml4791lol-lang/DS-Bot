@@ -193,10 +193,18 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
   const [toolCount, setToolCount] = useState(0)
   const seenTools = useRef(new Set())
   const firstToolAt = useRef(0)
+  // The operations this turn has run, kept as they appear and settle: the live
+  // store only holds what is in flight, and the row lists the whole run.
+  const [ops, setOps] = useState([])
+  const opsLog = useRef([])
+  const [processOpen, setProcessOpen] = useState(false)
   useEffect(() => {
     seenTools.current = new Set()
     firstToolAt.current = 0
+    opsLog.current = []
     setToolCount(0)
+    setOps([])
+    setProcessOpen(false)
   }, [running, turnAt, pendingInput])
   useEffect(() => {
     if (!running) return
@@ -209,6 +217,27 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
     if (!added) return
     setToolCount(seenTools.current.size)
     if (firstToolAt.current === 0) firstToolAt.current = Date.now()
+  }, [liveKey, running])
+  useEffect(() => {
+    if (!running) return
+    let changed = false
+    const next = opsLog.current
+    for (const entry of tools) {
+      const found = next.find(op => op.id === entry.id)
+      if (found === undefined) {
+        next.push({ id: entry.id, text: entry.label ?? t('On it'), target: entry.target })
+        changed = true
+      } else {
+        const text = entry.label ?? found.text
+        const target = entry.target ?? found.target
+        if (text !== found.text || target !== found.target) {
+          found.text = text
+          found.target = target
+          changed = true
+        }
+      }
+    }
+    if (changed) setOps(next.map(op => ({ ...op })))
   }, [liveKey, running])
   const [stats, setStats] = useState(null)
   useEffect(() => {
@@ -313,6 +342,9 @@ export function ActivityIndicator({ sessionId, useRoster, useSessionStatus, useL
           firstToolAt: firstToolAt.current,
           stats,
           metrics: workMetricsOf(prefs),
+          ops,
+          open: processOpen,
+          onToggle: () => setProcessOpen(value => !value),
         })
       : h('span', { className: 'bt-typing-text', 'aria-hidden': true },
           h('span', { key: `${shown.key}:${shown.at}`, className: 'bt-typing-label' }, h(Shimmer, null, `${shown.text}…`)),

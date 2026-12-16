@@ -1733,6 +1733,20 @@ body[data-bt-goal="2"] [class*="_scroll"]:has(> [class*="_column"]){padding-top:
 .bt-work-phrase>.bt-shimmer{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-work-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .bt-work-elapsed{white-space:nowrap}
+/* The status is the disclosure's header: the whole three-line block opens the
+   turn's steps, and the chevron says it can. Six rows show, then it scrolls. */
+.bt-work-head{position:relative;display:flex;flex-direction:column;gap:3px;align-items:stretch;width:100%;min-width:0;margin:0;padding:2px 6px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s ease}
+.bt-work-head:hover:not(:disabled){background:var(--bt-hover)}
+.bt-work-head:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-work-head:disabled{cursor:default}
+.bt-work-head>.bt-work-top{padding-right:16px}
+.bt-work-chevron{position:absolute;top:8px;right:6px;display:inline-flex;color:var(--bt-ink-3);pointer-events:none;transition:rotate ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
+.bt-work[data-expanded] .bt-work-chevron{rotate:180deg}
+.bt-work-panel{display:grid;gap:2px;margin:4px 0 0;padding:0 6px 0 12px;max-height:118px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;outline:none;border-radius:6px}
+.bt-work-panel:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-work-act{display:flex;align-items:baseline;gap:6px;min-width:0;height:18px;font-size:12px;line-height:18px}
+.bt-work-act-label{flex:none;color:var(--bt-ink-2);white-space:nowrap}
+.bt-work-act-target{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--bt-mono);color:var(--bt-ink-3)}
 .bt-typing[data-work=full] .bt-typing-bg{align-self:flex-start;margin-top:9px}
 @media (max-width:600px){.bt-typing[data-work=full]{gap:8px;padding-inline-start:4px}.bt-work-phrase{font-size:14px}}
 .bt-typing[data-exiting]{animation:bt-typing-out .14s cubic-bezier(.22,1,.36,1) forwards}
